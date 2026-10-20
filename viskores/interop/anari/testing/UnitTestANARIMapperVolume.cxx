@@ -99,6 +99,88 @@ void UnstructuredCellTypeTests()
   anari_cpp::release(d, d);
 }
 
+viskores::cont::DataSet MakeStructuredDataSet()
+{
+  const viskores::Id3 dims(3, 3, 3);
+  std::vector<viskores::Float32> values(static_cast<std::size_t>(dims[0] * dims[1] * dims[2]));
+  for (std::size_t valueIndex = 0; valueIndex < values.size(); ++valueIndex)
+  {
+    values[valueIndex] = static_cast<viskores::Float32>(valueIndex);
+  }
+
+  auto dataSet = viskores::cont::DataSetBuilderUniform::Create(dims);
+  dataSet.AddPointField("values", values);
+  return dataSet;
+}
+
+void CheckOnlyUnstructuredParameters(const viskores::interop::anari::ANARIMapperVolume& mVol)
+{
+  const auto& unstructured = mVol.GetANARIUnstructuredParameters();
+  VISKORES_TEST_ASSERT(unstructured.VertexPosition != nullptr, "Missing vertex.position");
+  VISKORES_TEST_ASSERT(unstructured.VertexData != nullptr, "Missing vertex.data");
+  VISKORES_TEST_ASSERT(unstructured.Index != nullptr, "Missing index");
+  VISKORES_TEST_ASSERT(unstructured.CellIndex != nullptr, "Missing cell.index");
+  VISKORES_TEST_ASSERT(unstructured.CellType != nullptr, "Missing cell.type");
+  const auto& structured = mVol.GetANARIStructuredParameters();
+  VISKORES_TEST_ASSERT(structured.Data == nullptr,
+                       "Stale structured data left on an unstructured spatial field");
+  for (int axis = 0; axis < 3; ++axis)
+  {
+    VISKORES_TEST_ASSERT(structured.Dims[axis] == 0, "Stale structured dims");
+    VISKORES_TEST_ASSERT(structured.Origin[axis] == 0.f, "Stale structured origin");
+    VISKORES_TEST_ASSERT(structured.Spacing[axis] == 0.f, "Stale structured spacing");
+  }
+}
+
+void CheckOnlyStructuredParameters(const viskores::interop::anari::ANARIMapperVolume& mVol)
+{
+  VISKORES_TEST_ASSERT(mVol.GetANARIStructuredParameters().Data != nullptr, "Missing data");
+  const auto& unstructured = mVol.GetANARIUnstructuredParameters();
+  VISKORES_TEST_ASSERT(unstructured.VertexPosition == nullptr, "Stale vertex.position");
+  VISKORES_TEST_ASSERT(unstructured.VertexData == nullptr, "Stale vertex.data");
+  VISKORES_TEST_ASSERT(unstructured.Index == nullptr, "Stale index");
+  VISKORES_TEST_ASSERT(unstructured.CellIndex == nullptr, "Stale cell.index");
+  VISKORES_TEST_ASSERT(unstructured.CellData == nullptr, "Stale cell.data");
+  VISKORES_TEST_ASSERT(unstructured.CellType == nullptr, "Stale cell.type");
+  VISKORES_TEST_ASSERT(!unstructured.IndexPrefixed, "Stale indexPrefixed");
+}
+
+void SwitchRepresentationTests()
+{
+  // ReleaseArrays releases each handle before nulling it, so null handles for the other
+  // representation after a switch mean its arrays were released.
+  auto d = loadANARIDevice();
+
+  auto unstructured = MakeSingleCellDataSet(viskores::CELL_SHAPE_HEXAHEDRON,
+                                            { { 0, 0, 0 },
+                                              { 1, 0, 0 },
+                                              { 1, 1, 0 },
+                                              { 0, 1, 0 },
+                                              { 0, 0, 1 },
+                                              { 1, 0, 1 },
+                                              { 1, 1, 1 },
+                                              { 0, 1, 1 } });
+  auto structured = MakeStructuredDataSet();
+  viskores::interop::anari::ANARIActor unstructuredActor(
+    unstructured.GetCellSet(), unstructured.GetCoordinateSystem(), unstructured.GetField("values"));
+  viskores::interop::anari::ANARIActor structuredActor(
+    structured.GetCellSet(), structured.GetCoordinateSystem(), structured.GetField("values"));
+
+  {
+    viskores::interop::anari::ANARIMapperVolume mVol(d, unstructuredActor);
+    mVol.GetANARIVolume();
+    CheckOnlyUnstructuredParameters(mVol);
+
+    mVol.SetActor(structuredActor);
+    CheckOnlyStructuredParameters(mVol);
+
+    mVol.SetActor(unstructuredActor);
+    CheckOnlyUnstructuredParameters(mVol);
+  }
+
+  anari_cpp::release(d, d);
+}
+
 void RenderTests()
 {
   // Initialize ANARI /////////////////////////////////////////////////////////
@@ -144,6 +226,7 @@ void RenderTests()
 void VolumeTests()
 {
   UnstructuredCellTypeTests();
+  SwitchRepresentationTests();
   RenderTests();
 }
 
