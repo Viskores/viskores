@@ -8,9 +8,14 @@
 
 
 #include <viskores/cont/DataSetBuilderExplicit.h>
+#include <viskores/cont/ErrorBadValue.h>
 #include <viskores/io/VTKDataSetWriter.h>
 #include <viskores/rendering/ScalarRenderer.h>
 #include <viskores/rendering/testing/RenderTest.h>
+
+#include <algorithm>
+#include <iterator>
+#include <string>
 
 namespace
 {
@@ -113,10 +118,345 @@ void ScalarRendererLightPositionTests()
                        "A rear light should leave only ambient illumination");
 }
 
+void ScalarRendererRaysTests()
+{
+  // Rays that the caller creates from a camera give the same fields and depths as
+  // rendering with the camera, but no surface shading, which needs the camera.
+  viskores::cont::DataSet dataSet = MakeTriangleDataSet();
+
+  viskores::rendering::Camera camera;
+  camera.SetPosition(viskores::Vec3f_32(0.f, 0.f, 3.f));
+  camera.SetLookAt(viskores::Vec3f_32(0.f, 0.f, 0.f));
+  camera.SetViewUp(viskores::Vec3f_32(0.f, 1.f, 0.f));
+  camera.SetClippingRange(0.1f, 10.f);
+
+  constexpr viskores::Int32 width = 8;
+  constexpr viskores::Int32 height = 8;
+  // a finite value for rays that miss, so that the images compare equal
+  constexpr viskores::Float32 missValue = -1.f;
+
+  viskores::rendering::ScalarRenderer withCamera;
+  withCamera.SetInput(dataSet);
+  withCamera.SetWidth(width);
+  withCamera.SetHeight(height);
+  withCamera.SetDefaultValue(missValue);
+  const viskores::rendering::ScalarRenderer::Result expected = withCamera.Render(camera);
+
+  viskores::rendering::raytracing::Camera rayCamera = camera.CreateRaytracingCamera(width, height);
+  viskores::rendering::raytracing::Ray<viskores::Float32> rays;
+  rayCamera.CreateRays(rays, dataSet.GetCoordinateSystem().GetBounds());
+  rays.Buffers.at(0).InitConst(0.f);
+
+  viskores::rendering::ScalarRenderer withRays;
+  withRays.SetInput(dataSet);
+  withRays.SetWidth(width);
+  withRays.SetHeight(height);
+  withRays.SetDefaultValue(missValue);
+  const viskores::rendering::ScalarRenderer::Result result = withRays.Render(rays);
+
+  VISKORES_TEST_ASSERT(result.Width == width && result.Height == height, "Wrong image size");
+  VISKORES_TEST_ASSERT(result.ScalarNames.size() + 1 == expected.ScalarNames.size(),
+                       "Rays without a camera should give every field of the camera but the "
+                       "shading");
+  VISKORES_TEST_ASSERT(test_equal_ArrayHandles(result.Depths, expected.Depths),
+                       "Depth results from rendering with explicit rays generated from the camera "
+                       "should match the depth results of rendering directly with the camera");
+
+  bool foundScalar = false;
+  for (std::size_t index = 0; index < result.ScalarNames.size(); ++index)
+  {
+    const std::string& name = result.ScalarNames[index];
+    VISKORES_TEST_ASSERT(name != "shading", "Rays without a camera should not be shaded");
+    foundScalar = foundScalar || name == "scalar";
+
+    const auto match = std::find(expected.ScalarNames.begin(), expected.ScalarNames.end(), name);
+    VISKORES_TEST_ASSERT(match != expected.ScalarNames.end(), "Unexpected field ", name);
+    const std::size_t expectedIndex =
+      static_cast<std::size_t>(std::distance(expected.ScalarNames.begin(), match));
+    VISKORES_TEST_ASSERT(
+      test_equal_ArrayHandles(result.Scalars[index], expected.Scalars[expectedIndex]),
+      "Rays without a camera should give the field ",
+      name,
+      " of the camera");
+  }
+  VISKORES_TEST_ASSERT(foundScalar, "The point field should be rendered");
+}
+
+bool GetLightPositionThrows(const viskores::rendering::ScalarRenderer& renderer)
+{
+  try
+  {
+    renderer.GetLightPosition();
+  }
+  catch (const viskores::cont::ErrorBadValue&)
+  {
+    return true;
+  }
+  return false;
+}
+
+void ScalarRendererLightPositionWithoutCameraTests()
+{
+  // Without a light position, GetLightPosition returns the position of the camera
+  // of the last render, if that render had a camera.
+  viskores::cont::DataSet dataSet = MakeTriangleDataSet();
+
+  viskores::rendering::Camera camera;
+  camera.SetPosition(viskores::Vec3f_32(0.f, 0.f, 3.f));
+  camera.SetLookAt(viskores::Vec3f_32(0.f, 0.f, 0.f));
+  camera.SetViewUp(viskores::Vec3f_32(0.f, 1.f, 0.f));
+  camera.SetClippingRange(0.1f, 10.f);
+
+  constexpr viskores::Int32 width = 2;
+  constexpr viskores::Int32 height = 2;
+
+  viskores::rendering::ScalarRenderer renderer;
+  renderer.SetInput(dataSet);
+  renderer.SetWidth(width);
+  renderer.SetHeight(height);
+  VISKORES_TEST_ASSERT(GetLightPositionThrows(renderer),
+                       "Without a light position, there is no camera before the first render");
+
+  renderer.Render(camera);
+  VISKORES_TEST_ASSERT(test_equal(renderer.GetLightPosition(), camera.GetPosition()),
+                       "Without a light position, the light should be at the camera");
+
+  viskores::rendering::raytracing::Camera rayCamera = camera.CreateRaytracingCamera(width, height);
+  viskores::rendering::raytracing::Ray<viskores::Float32> rays;
+  rayCamera.CreateRays(rays, dataSet.GetCoordinateSystem().GetBounds());
+  rays.Buffers.at(0).InitConst(0.f);
+  renderer.Render(rays);
+  VISKORES_TEST_ASSERT(GetLightPositionThrows(renderer),
+                       "A render without a camera should not keep the camera of an earlier one");
+
+  const viskores::Vec3f_32 lightPosition(1.f, 2.f, 3.f);
+  renderer.SetLightPosition(lightPosition);
+  VISKORES_TEST_ASSERT(test_equal(renderer.GetLightPosition(), lightPosition),
+                       "A light position should not need a camera");
+}
+
+void ScalarRendererRenderAgainTests()
+{
+  // Rendering again with the same renderer gives the same fields, each field once.
+  viskores::cont::DataSet dataSet = MakeTriangleDataSet();
+
+  viskores::rendering::Camera camera;
+  camera.SetPosition(viskores::Vec3f_32(0.f, 0.f, 3.f));
+  camera.SetLookAt(viskores::Vec3f_32(0.f, 0.f, 0.f));
+  camera.SetViewUp(viskores::Vec3f_32(0.f, 1.f, 0.f));
+  camera.SetClippingRange(0.1f, 10.f);
+
+  viskores::rendering::ScalarRenderer renderer;
+  renderer.SetInput(dataSet);
+  renderer.SetWidth(2);
+  renderer.SetHeight(2);
+  // a finite value for rays that miss, so that the images compare equal
+  renderer.SetDefaultValue(-1.f);
+
+  const viskores::rendering::ScalarRenderer::Result first = renderer.Render(camera);
+  const viskores::rendering::ScalarRenderer::Result second = renderer.Render(camera);
+
+  VISKORES_TEST_ASSERT(second.ScalarNames == first.ScalarNames,
+                       "Rendering again with the same renderer should give the same fields");
+  VISKORES_TEST_ASSERT(second.Scalars.size() == first.Scalars.size(),
+                       "Rendering again with the same renderer should give the same images");
+  for (std::size_t index = 0; index < first.Scalars.size(); ++index)
+  {
+    VISKORES_TEST_ASSERT(test_equal_ArrayHandles(second.Scalars[index], first.Scalars[index]),
+                         "Rendering again with the same renderer should give the same field ",
+                         first.ScalarNames[index]);
+  }
+}
+
+void ScalarRendererRenderRaysAgainTests()
+{
+  // Rendering the same rays again gives the same fields, each field once, and the rays
+  // keep only the buffers that the caller created.
+  viskores::cont::DataSet dataSet = MakeTriangleDataSet();
+
+  viskores::rendering::Camera camera;
+  camera.SetPosition(viskores::Vec3f_32(0.f, 0.f, 3.f));
+  camera.SetLookAt(viskores::Vec3f_32(0.f, 0.f, 0.f));
+  camera.SetViewUp(viskores::Vec3f_32(0.f, 1.f, 0.f));
+  camera.SetClippingRange(0.1f, 10.f);
+
+  constexpr viskores::Int32 width = 2;
+  constexpr viskores::Int32 height = 2;
+
+  viskores::rendering::ScalarRenderer renderer;
+  renderer.SetInput(dataSet);
+  renderer.SetWidth(width);
+  renderer.SetHeight(height);
+  // a finite value for rays that miss, so that the images compare equal
+  renderer.SetDefaultValue(-1.f);
+
+  viskores::rendering::raytracing::Camera rayCamera = camera.CreateRaytracingCamera(width, height);
+  viskores::rendering::raytracing::Ray<viskores::Float32> rays;
+  rayCamera.CreateRays(rays, dataSet.GetCoordinateSystem().GetBounds());
+  rays.Buffers.at(0).InitConst(0.f);
+  const std::size_t numCallerBuffers = rays.Buffers.size();
+
+  const viskores::rendering::ScalarRenderer::Result first = renderer.Render(rays);
+  VISKORES_TEST_ASSERT(rays.Buffers.size() == numCallerBuffers,
+                       "A render should not leave its buffers in the rays of the caller");
+  const viskores::rendering::ScalarRenderer::Result second = renderer.Render(rays);
+
+  VISKORES_TEST_ASSERT(first.ScalarNames == std::vector<std::string>{ "scalar" },
+                       "Rendering rays should give each field once");
+  VISKORES_TEST_ASSERT(second.ScalarNames == first.ScalarNames,
+                       "Rendering the same rays again should give the same fields");
+  VISKORES_TEST_ASSERT(second.Scalars.size() == first.Scalars.size(),
+                       "Rendering the same rays again should give the same images");
+  for (std::size_t index = 0; index < first.Scalars.size(); ++index)
+  {
+    VISKORES_TEST_ASSERT(test_equal_ArrayHandles(second.Scalars[index], first.Scalars[index]),
+                         "Rendering the same rays again should give the same field ",
+                         first.ScalarNames[index]);
+  }
+  VISKORES_TEST_ASSERT(test_equal_ArrayHandles(second.Depths, first.Depths),
+                       "Rendering the same rays again should give the same depths");
+}
+
+void ScalarRendererRaysOutsideImageTests()
+{
+  // Rays with pixels outside the image of the renderer are an error, instead of a write
+  // past the end of the image.
+  viskores::cont::DataSet dataSet = MakeTriangleDataSet();
+
+  viskores::rendering::Camera camera;
+  camera.SetPosition(viskores::Vec3f_32(0.f, 0.f, 3.f));
+  camera.SetLookAt(viskores::Vec3f_32(0.f, 0.f, 0.f));
+  camera.SetViewUp(viskores::Vec3f_32(0.f, 1.f, 0.f));
+  camera.SetClippingRange(0.1f, 10.f);
+
+  viskores::rendering::ScalarRenderer renderer;
+  renderer.SetInput(dataSet);
+  renderer.SetWidth(2);
+  renderer.SetHeight(2);
+
+  // rays for a larger image than the one of the renderer
+  viskores::rendering::raytracing::Camera rayCamera = camera.CreateRaytracingCamera(4, 4);
+  viskores::rendering::raytracing::Ray<viskores::Float32> rays;
+  rayCamera.CreateRays(rays, dataSet.GetCoordinateSystem().GetBounds());
+  rays.Buffers.at(0).InitConst(0.f);
+
+  bool threw = false;
+  try
+  {
+    renderer.Render(rays);
+  }
+  catch (const viskores::cont::ErrorBadValue&)
+  {
+    threw = true;
+  }
+  VISKORES_TEST_ASSERT(threw, "Rays with pixels outside the image of the renderer should throw");
+}
+
+void ScalarRendererWholeDataSetFieldTests()
+{
+  // A scalar field of the whole data set, e.g., the time, has no values at the surface:
+  // the renderer skips it instead of failing.
+  viskores::cont::DataSet dataSet = MakeTriangleDataSet();
+  dataSet.AddField(
+    viskores::cont::Field("time",
+                          viskores::cont::Field::Association::WholeDataSet,
+                          viskores::cont::make_ArrayHandle<viskores::Float32>({ 1.5f })));
+
+  viskores::rendering::Camera camera;
+  camera.SetPosition(viskores::Vec3f_32(0.f, 0.f, 3.f));
+  camera.SetLookAt(viskores::Vec3f_32(0.f, 0.f, 0.f));
+  camera.SetViewUp(viskores::Vec3f_32(0.f, 1.f, 0.f));
+  camera.SetClippingRange(0.1f, 10.f);
+
+  viskores::rendering::ScalarRenderer renderer;
+  renderer.SetInput(dataSet);
+  renderer.SetWidth(2);
+  renderer.SetHeight(2);
+
+  const viskores::rendering::ScalarRenderer::Result result = renderer.Render(camera);
+  const auto& names = result.ScalarNames;
+  VISKORES_TEST_ASSERT(std::find(names.begin(), names.end(), "scalar") != names.end(),
+                       "The point field should be rendered");
+  VISKORES_TEST_ASSERT(std::find(names.begin(), names.end(), "time") == names.end(),
+                       "A field of the whole data set should not be rendered");
+}
+
+void ScalarRendererFieldNamedDefaultTests()
+{
+  // A field named "default", like the unused buffer of the rays, is rendered too.
+  viskores::cont::DataSet dataSet = MakeTriangleDataSet();
+  dataSet.AddPointField("default", std::vector<viskores::Float32>{ 2.f, 2.f, 2.f });
+
+  viskores::rendering::Camera camera;
+  camera.SetPosition(viskores::Vec3f_32(0.f, 0.f, 3.f));
+  camera.SetLookAt(viskores::Vec3f_32(0.f, 0.f, 0.f));
+  camera.SetViewUp(viskores::Vec3f_32(0.f, 1.f, 0.f));
+  camera.SetClippingRange(0.1f, 10.f);
+
+  viskores::rendering::ScalarRenderer renderer;
+  renderer.SetInput(dataSet);
+  renderer.SetWidth(2);
+  renderer.SetHeight(2);
+
+  const viskores::rendering::ScalarRenderer::Result result = renderer.Render(camera);
+  const auto& names = result.ScalarNames;
+  VISKORES_TEST_ASSERT(std::count(names.begin(), names.end(), "default") == 1,
+                       "A field named default should be rendered once");
+}
+
+void ScalarRendererInputWithoutTrianglesTests()
+{
+  // A new input without triangles does not render the triangles of an earlier input.
+  viskores::cont::DataSet triangles = MakeTriangleDataSet();
+
+  const std::vector<viskores::Vec3f_32> coordinates = { { -2.f, -2.f, 0.f },
+                                                        { 2.f, -2.f, 0.f },
+                                                        { 0.f, 2.f, 0.f } };
+  const std::vector<viskores::Id> connectivity = { 0, 1, 2 };
+  viskores::cont::DataSetBuilderExplicit builder;
+  viskores::cont::DataSet vertices =
+    builder.Create(coordinates, viskores::CellShapeTagVertex{}, 1, connectivity, "coordinates");
+  vertices.AddPointField("scalar", std::vector<viskores::Float32>{ 1.f, 1.f, 1.f });
+
+  viskores::rendering::Camera camera;
+  camera.SetPosition(viskores::Vec3f_32(0.f, 0.f, 3.f));
+  camera.SetLookAt(viskores::Vec3f_32(0.f, 0.f, 0.f));
+  camera.SetViewUp(viskores::Vec3f_32(0.f, 1.f, 0.f));
+  camera.SetClippingRange(0.1f, 10.f);
+
+  viskores::rendering::ScalarRenderer renderer;
+  renderer.SetInput(triangles);
+  renderer.SetWidth(2);
+  renderer.SetHeight(2);
+  renderer.Render(camera);
+
+  renderer.SetInput(vertices);
+  bool threw = false;
+  try
+  {
+    renderer.Render(camera);
+  }
+  catch (const viskores::cont::ErrorBadValue&)
+  {
+    threw = true;
+  }
+  VISKORES_TEST_ASSERT(threw,
+                       "An input without triangles should not render the triangles of an "
+                       "earlier input");
+}
+
 void RunTests()
 {
   RenderTests();
   ScalarRendererLightPositionTests();
+  ScalarRendererRaysTests();
+  ScalarRendererLightPositionWithoutCameraTests();
+  ScalarRendererRenderAgainTests();
+  ScalarRendererRenderRaysAgainTests();
+  ScalarRendererRaysOutsideImageTests();
+  ScalarRendererWholeDataSetFieldTests();
+  ScalarRendererFieldNamedDefaultTests();
+  ScalarRendererInputWithoutTrianglesTests();
 }
 
 } //namespace

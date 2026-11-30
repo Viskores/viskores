@@ -234,6 +234,11 @@ void ScalarRenderer::AddField(const viskores::cont::Field& scalarField)
   Fields.push_back(scalarField);
 }
 
+void ScalarRenderer::ClearFields()
+{
+  this->Fields.clear();
+}
+
 void ScalarRenderer::SetLightPosition(const viskores::Vec3f_32& lightPosition)
 {
   this->LightPosition = lightPosition;
@@ -245,29 +250,64 @@ viskores::Vec3f_32 ScalarRenderer::GetLightPosition() const
   if (this->LightPositionSet)
     return this->LightPosition;
 
-  return this->CurrentCamera.GetPosition();
+  if (!this->CurrentCamera.has_value())
+  {
+    throw viskores::cont::ErrorBadValue(
+      "ScalarRenderer: no light position set and the last render had no camera");
+  }
+  return this->CurrentCamera->GetPosition();
 }
 
 void ScalarRenderer::Render(Ray<viskores::Float32>& rays,
                             viskores::Float32 missScalar,
                             viskores::rendering::raytracing::Camera& cam)
 {
-  RenderOnDevice(rays, missScalar, cam);
+  RenderOnDevice(rays, missScalar, &cam);
 }
 
 void ScalarRenderer::Render(Ray<viskores::Float64>& rays,
                             viskores::Float64 missScalar,
                             viskores::rendering::raytracing::Camera& cam)
 {
-  RenderOnDevice(rays, missScalar, cam);
+  RenderOnDevice(rays, missScalar, &cam);
+}
+
+void ScalarRenderer::Render(Ray<viskores::Float32>& rays, viskores::Float32 missScalar)
+{
+  RenderOnDevice(rays, missScalar, nullptr);
+}
+
+void ScalarRenderer::Render(Ray<viskores::Float64>& rays, viskores::Float64 missScalar)
+{
+  RenderOnDevice(rays, missScalar, nullptr);
 }
 
 template <typename Precision>
 void ScalarRenderer::RenderOnDevice(Ray<Precision>& rays,
                                     Precision missScalar,
-                                    viskores::rendering::raytracing::Camera& cam)
+                                    viskores::rendering::raytracing::Camera* cam)
 {
-  this->CurrentCamera = cam;
+  // Check the input before the render changes any state, e.g., the camera or the entries
+  // of the logger, so that a render that throws leaves them as they were.
+  const size_t numFields = Fields.size();
+  if (numFields == 0)
+  {
+    throw viskores::cont::ErrorBadValue("ScalarRenderer: no fields added");
+  }
+  if (!Intersector)
+  {
+    throw viskores::cont::ErrorBadValue("ScalarRenderer: intersector never set");
+  }
+
+  // Do not keep the camera of an earlier render: without a camera, there is none.
+  if (cam != nullptr)
+  {
+    this->CurrentCamera = *cam;
+  }
+  else
+  {
+    this->CurrentCamera.reset();
+  }
 
   using Timer = viskores::cont::Timer;
 
@@ -279,16 +319,6 @@ void ScalarRenderer::RenderOnDevice(Ray<Precision>& rays,
   logger->AddLogData("device", GetDeviceString());
 
   logger->AddLogData("num_rays", rays.NumRays);
-  const size_t numFields = Fields.size();
-
-  if (numFields == 0)
-  {
-    throw viskores::cont::ErrorBadValue("ScalarRenderer: no fields added");
-  }
-  if (!Intersector)
-  {
-    throw viskores::cont::ErrorBadValue("ScalarRenderer: intersector never set");
-  }
 
   Timer timer;
   timer.Start();
@@ -306,12 +336,16 @@ void ScalarRenderer::RenderOnDevice(Ray<Precision>& rays,
     AddBuffer(rays, missScalar, Fields[f].GetName());
   }
 
-  const viskores::Int32 numChannels = 1;
-  ChannelBuffer<Precision> buffer(numChannels, rays.NumRays);
-  detail::SurfaceShade<Precision> surfaceShade;
-  surfaceShade.run(rays, cam, this->GetLightPosition(), missScalar, buffer.Buffer, true);
-  buffer.SetName("shading");
-  rays.Buffers.push_back(buffer);
+  // surface shading needs a camera
+  if (cam != nullptr)
+  {
+    const viskores::Int32 numChannels = 1;
+    ChannelBuffer<Precision> buffer(numChannels, rays.NumRays);
+    detail::SurfaceShade<Precision> surfaceShade;
+    surfaceShade.run(rays, *cam, this->GetLightPosition(), missScalar, buffer.Buffer, true);
+    buffer.SetName("shading");
+    rays.Buffers.push_back(buffer);
+  }
 
   this->Invoke(detail::FilterDepth<Precision>{ missScalar }, rays.HitIdx, rays.Distance);
 
