@@ -287,6 +287,18 @@ void ScalarRenderer::RenderOnDevice(Ray<Precision>& rays,
                                     Precision missScalar,
                                     viskores::rendering::raytracing::Camera* cam)
 {
+  // Check the input before the render changes any state, e.g., the camera or the entries
+  // of the logger, so that a render that throws leaves them as they were.
+  const size_t numFields = Fields.size();
+  if (numFields == 0)
+  {
+    throw viskores::cont::ErrorBadValue("ScalarRenderer: no fields added");
+  }
+  if (!Intersector)
+  {
+    throw viskores::cont::ErrorBadValue("ScalarRenderer: intersector never set");
+  }
+
   // Do not keep the camera of an earlier render: without a camera, there is none.
   if (cam != nullptr)
   {
@@ -307,16 +319,6 @@ void ScalarRenderer::RenderOnDevice(Ray<Precision>& rays,
   logger->AddLogData("device", GetDeviceString());
 
   logger->AddLogData("num_rays", rays.NumRays);
-  const size_t numFields = Fields.size();
-
-  if (numFields == 0)
-  {
-    throw viskores::cont::ErrorBadValue("ScalarRenderer: no fields added");
-  }
-  if (!Intersector)
-  {
-    throw viskores::cont::ErrorBadValue("ScalarRenderer: intersector never set");
-  }
 
   Timer timer;
   timer.Start();

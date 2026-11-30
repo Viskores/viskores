@@ -7,7 +7,10 @@ it throws `viskores::cont::ErrorBadValue`. Without a camera, there is no
 surface shading: the result holds the fields and the depths. The rays keep
 their buffers, so rendering the same rays again gives each field once.
 `viskores::rendering::raytracing::ScalarRenderer::Render` has matching
-overloads without a camera.
+overloads without a camera. For classes derived from it, the protected
+`CurrentCamera` is now a `std::optional`, which is empty after a render without
+a camera, and `RenderOnDevice` takes the camera as a pointer, which is null
+without a camera.
 
 Without `SetLightPosition`, `GetLightPosition` returns the position of the
 camera of the last render. It now throws `viskores::cont::ErrorBadValue` if
