@@ -139,7 +139,8 @@ ScalarRenderer::Result ScalarRenderer::RenderRays(
   viskores::cont::Timer timer;
   timer.Start();
 
-  // add fields
+  // add fields, without the fields of an earlier render
+  this->Internals->Tracer.ClearFields();
   const viskores::Id numFields = this->Internals->DataSet.GetNumberOfFields();
   std::map<std::string, viskores::Range> rangeMap;
   for (viskores::Id i = 0; i < numFields; ++i)

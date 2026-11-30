@@ -234,6 +234,11 @@ void ScalarRenderer::AddField(const viskores::cont::Field& scalarField)
   Fields.push_back(scalarField);
 }
 
+void ScalarRenderer::ClearFields()
+{
+  this->Fields.clear();
+}
+
 void ScalarRenderer::SetLightPosition(const viskores::Vec3f_32& lightPosition)
 {
   this->LightPosition = lightPosition;
