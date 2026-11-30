@@ -100,6 +100,13 @@ void ScalarRenderer::SetInput(viskores::cont::DataSet& dataSet)
     this->Internals->ShapeBounds = triIntersector->GetShapeBounds();
     this->Internals->Tracer.SetShapeIntersector(std::move(triIntersector));
   }
+  else
+  {
+    // Do not keep the triangles of an earlier input: without triangles, there is nothing
+    // to render, and Render throws.
+    this->Internals->ShapeBounds = viskores::Bounds();
+    this->Internals->Tracer.SetShapeIntersector(std::unique_ptr<raytracing::ShapeIntersector>());
+  }
 }
 
 ScalarRenderer::Result ScalarRenderer::Render(const viskores::rendering::Camera& camera)
@@ -194,7 +201,10 @@ ScalarRenderer::Result ScalarRenderer::RenderRays(
     for (viskores::Id i = 0; i < numFields; ++i)
     {
       const auto& field = this->Internals->DataSet.GetField(i);
-      if (field.GetData().GetNumberOfComponents() == 1)
+      // Only fields on the points or the cells have values at the surface, e.g., a field of
+      // the whole data set has none.
+      const bool onSurface = field.IsPointField() || field.IsCellField();
+      if (onSurface && field.GetData().GetNumberOfComponents() == 1)
       {
         auto ranges = field.GetRange();
         rangeMap[field.GetName()] = ranges.ReadPortal().Get(0);
@@ -241,8 +251,9 @@ ScalarRenderer::Result ScalarRenderer::RenderRays(
   }
   catch (...)
   {
-    // keep the rays of the caller as they were
+    // keep the rays of the caller and the entries of the logger as they were
     restoreCallerRays();
+    logger->CloseLogEntry(tot_timer.GetElapsedTime());
     throw;
   }
   restoreCallerRays();

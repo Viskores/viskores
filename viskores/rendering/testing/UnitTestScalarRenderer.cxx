@@ -352,6 +352,35 @@ void ScalarRendererRaysOutsideImageTests()
   VISKORES_TEST_ASSERT(threw, "Rays with pixels outside the image of the renderer should throw");
 }
 
+void ScalarRendererWholeDataSetFieldTests()
+{
+  // A scalar field of the whole data set, e.g., the time, has no values at the surface:
+  // the renderer skips it instead of failing.
+  viskores::cont::DataSet dataSet = MakeTriangleDataSet();
+  dataSet.AddField(
+    viskores::cont::Field("time",
+                          viskores::cont::Field::Association::WholeDataSet,
+                          viskores::cont::make_ArrayHandle<viskores::Float32>({ 1.5f })));
+
+  viskores::rendering::Camera camera;
+  camera.SetPosition(viskores::Vec3f_32(0.f, 0.f, 3.f));
+  camera.SetLookAt(viskores::Vec3f_32(0.f, 0.f, 0.f));
+  camera.SetViewUp(viskores::Vec3f_32(0.f, 1.f, 0.f));
+  camera.SetClippingRange(0.1f, 10.f);
+
+  viskores::rendering::ScalarRenderer renderer;
+  renderer.SetInput(dataSet);
+  renderer.SetWidth(2);
+  renderer.SetHeight(2);
+
+  const viskores::rendering::ScalarRenderer::Result result = renderer.Render(camera);
+  const auto& names = result.ScalarNames;
+  VISKORES_TEST_ASSERT(std::find(names.begin(), names.end(), "scalar") != names.end(),
+                       "The point field should be rendered");
+  VISKORES_TEST_ASSERT(std::find(names.begin(), names.end(), "time") == names.end(),
+                       "A field of the whole data set should not be rendered");
+}
+
 void ScalarRendererFieldNamedDefaultTests()
 {
   // A field named "default", like the unused buffer of the rays, is rendered too.
@@ -375,6 +404,47 @@ void ScalarRendererFieldNamedDefaultTests()
                        "A field named default should be rendered once");
 }
 
+void ScalarRendererInputWithoutTrianglesTests()
+{
+  // A new input without triangles does not render the triangles of an earlier input.
+  viskores::cont::DataSet triangles = MakeTriangleDataSet();
+
+  const std::vector<viskores::Vec3f_32> coordinates = { { -2.f, -2.f, 0.f },
+                                                        { 2.f, -2.f, 0.f },
+                                                        { 0.f, 2.f, 0.f } };
+  const std::vector<viskores::Id> connectivity = { 0, 1, 2 };
+  viskores::cont::DataSetBuilderExplicit builder;
+  viskores::cont::DataSet vertices =
+    builder.Create(coordinates, viskores::CellShapeTagVertex{}, 1, connectivity, "coordinates");
+  vertices.AddPointField("scalar", std::vector<viskores::Float32>{ 1.f, 1.f, 1.f });
+
+  viskores::rendering::Camera camera;
+  camera.SetPosition(viskores::Vec3f_32(0.f, 0.f, 3.f));
+  camera.SetLookAt(viskores::Vec3f_32(0.f, 0.f, 0.f));
+  camera.SetViewUp(viskores::Vec3f_32(0.f, 1.f, 0.f));
+  camera.SetClippingRange(0.1f, 10.f);
+
+  viskores::rendering::ScalarRenderer renderer;
+  renderer.SetInput(triangles);
+  renderer.SetWidth(2);
+  renderer.SetHeight(2);
+  renderer.Render(camera);
+
+  renderer.SetInput(vertices);
+  bool threw = false;
+  try
+  {
+    renderer.Render(camera);
+  }
+  catch (const viskores::cont::ErrorBadValue&)
+  {
+    threw = true;
+  }
+  VISKORES_TEST_ASSERT(threw,
+                       "An input without triangles should not render the triangles of an "
+                       "earlier input");
+}
+
 void RunTests()
 {
   RenderTests();
@@ -384,7 +454,9 @@ void RunTests()
   ScalarRendererRenderAgainTests();
   ScalarRendererRenderRaysAgainTests();
   ScalarRendererRaysOutsideImageTests();
+  ScalarRendererWholeDataSetFieldTests();
   ScalarRendererFieldNamedDefaultTests();
+  ScalarRendererInputWithoutTrianglesTests();
 }
 
 } //namespace
