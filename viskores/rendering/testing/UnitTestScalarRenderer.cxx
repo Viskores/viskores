@@ -156,7 +156,8 @@ void ScalarRendererRaysTests()
 
   VISKORES_TEST_ASSERT(result.Width == width && result.Height == height, "Wrong image size");
   VISKORES_TEST_ASSERT(test_equal_ArrayHandles(result.Depths, expected.Depths),
-                       "Rays without a camera should give the depths of the camera");
+                       "Depth results from rendering with explicit rays generated from the camera "
+                       "should match the depth results of rendering directly with the camera");
 
   bool foundScalar = false;
   for (std::size_t index = 0; index < result.ScalarNames.size(); ++index)
