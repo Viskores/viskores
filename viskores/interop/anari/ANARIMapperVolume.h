@@ -26,7 +26,7 @@ struct StructuredVolumeParameters
   anari_cpp::Array3D Data{ nullptr };
   int Dims[3]{};
   float Origin[3]{};
-  float Spacing[3]{};
+  float Spacing[3]{ 1, 1, 1 };
 };
 
 struct UnstructuredVolumeParameters

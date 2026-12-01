@@ -99,16 +99,22 @@ void UnstructuredCellTypeTests()
   anari_cpp::release(d, d);
 }
 
+// Not the defaults, so the switch test can tell values that were sent from values that were reset.
+const viskores::Id3 StructuredDims(3, 3, 3);
+const viskores::Vec3f StructuredOrigin(1.f, 2.f, 3.f);
+const viskores::Vec3f StructuredSpacing(0.5f, 0.25f, 2.f);
+
 viskores::cont::DataSet MakeStructuredDataSet()
 {
-  const viskores::Id3 dims(3, 3, 3);
-  std::vector<viskores::Float32> values(static_cast<std::size_t>(dims[0] * dims[1] * dims[2]));
+  std::vector<viskores::Float32> values(
+    static_cast<std::size_t>(StructuredDims[0] * StructuredDims[1] * StructuredDims[2]));
   for (std::size_t valueIndex = 0; valueIndex < values.size(); ++valueIndex)
   {
     values[valueIndex] = static_cast<viskores::Float32>(valueIndex);
   }
 
-  auto dataSet = viskores::cont::DataSetBuilderUniform::Create(dims);
+  auto dataSet = viskores::cont::DataSetBuilderUniform::Create(
+    StructuredDims, StructuredOrigin, StructuredSpacing);
   dataSet.AddPointField("values", values);
   return dataSet;
 }
@@ -128,13 +134,22 @@ void CheckOnlyUnstructuredParameters(const viskores::interop::anari::ANARIMapper
   {
     VISKORES_TEST_ASSERT(structured.Dims[axis] == 0, "Stale structured dims");
     VISKORES_TEST_ASSERT(structured.Origin[axis] == 0.f, "Stale structured origin");
-    VISKORES_TEST_ASSERT(structured.Spacing[axis] == 0.f, "Stale structured spacing");
+    VISKORES_TEST_ASSERT(structured.Spacing[axis] == 1.f, "Stale structured spacing");
   }
 }
 
 void CheckOnlyStructuredParameters(const viskores::interop::anari::ANARIMapperVolume& mVol)
 {
-  VISKORES_TEST_ASSERT(mVol.GetANARIStructuredParameters().Data != nullptr, "Missing data");
+  const auto& structured = mVol.GetANARIStructuredParameters();
+  VISKORES_TEST_ASSERT(structured.Data != nullptr, "Missing data");
+  for (int axis = 0; axis < 3; ++axis)
+  {
+    VISKORES_TEST_ASSERT(structured.Dims[axis] == StructuredDims[axis], "Wrong structured dims");
+    VISKORES_TEST_ASSERT(structured.Origin[axis] == StructuredOrigin[axis],
+                         "Wrong structured origin");
+    VISKORES_TEST_ASSERT(structured.Spacing[axis] == StructuredSpacing[axis],
+                         "Wrong structured spacing");
+  }
   const auto& unstructured = mVol.GetANARIUnstructuredParameters();
   VISKORES_TEST_ASSERT(unstructured.VertexPosition == nullptr, "Stale vertex.position");
   VISKORES_TEST_ASSERT(unstructured.VertexData == nullptr, "Stale vertex.data");
