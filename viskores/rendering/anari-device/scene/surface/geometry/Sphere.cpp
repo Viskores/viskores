@@ -10,10 +10,11 @@
 
 #include "Sphere.h"
 
+#include <viskores/BinaryOperators.h>
+#include <viskores/cont/Algorithm.h>
 #include <viskores/cont/ArrayCopy.h>
 #include <viskores/cont/ArrayHandleConstant.h>
 #include <viskores/cont/ArrayHandleIndex.h>
-#include <viskores/cont/ArrayRangeCompute.h>
 #include <viskores/cont/Invoker.h>
 #include <viskores/filter/MapFieldPermutation.h>
 #include <viskores/rendering/CanvasRayTracer.h>
@@ -33,20 +34,19 @@ namespace viskores_device
 namespace
 {
 
-// The corners of the box around one sphere.
+// The lower and upper corners of the box around one sphere.
 struct SphereBoxCorners : viskores::worklet::WorkletMapField
 {
-  using ControlSignature = void(FieldIn center, FieldIn radius, FieldOut lower, FieldOut upper);
+  using ControlSignature = void(FieldIn center, FieldIn radius, FieldOut corners);
 
   template <typename CenterType>
   VISKORES_EXEC void operator()(const CenterType& center,
                                 viskores::Float32 radius,
-                                viskores::Vec3f_64& lower,
-                                viskores::Vec3f_64& upper) const
+                                viskores::Vec<viskores::Vec3f_64, 2>& corners) const
   {
     const viskores::Float64 r = viskores::Abs(static_cast<viskores::Float64>(radius));
-    lower = viskores::Vec3f_64(center) - viskores::Vec3f_64(r);
-    upper = viskores::Vec3f_64(center) + viskores::Vec3f_64(r);
+    corners[0] = viskores::Vec3f_64(center) - viskores::Vec3f_64(r);
+    corners[1] = viskores::Vec3f_64(center) + viskores::Vec3f_64(r);
   }
 };
 
@@ -55,20 +55,19 @@ template <typename RadiusArrayType>
 viskores::Bounds SphereBounds(const viskores::cont::CoordinateSystem& coords,
                               const RadiusArrayType& radii)
 {
-  viskores::cont::ArrayHandle<viskores::Vec3f_64> lower;
-  viskores::cont::ArrayHandle<viskores::Vec3f_64> upper;
+  viskores::cont::ArrayHandle<viskores::Vec<viskores::Vec3f_64, 2>> corners;
   viskores::cont::Invoker invoke;
-  invoke(SphereBoxCorners{}, coords.GetDataAsMultiplexer(), radii, lower, upper);
+  invoke(SphereBoxCorners{}, coords.GetDataAsMultiplexer(), radii, corners);
 
-  const viskores::cont::ArrayHandle<viskores::Range> lowerRangeArray =
-    viskores::cont::ArrayRangeCompute(lower);
-  const viskores::cont::ArrayHandle<viskores::Range> upperRangeArray =
-    viskores::cont::ArrayRangeCompute(upper);
-  const auto lowerRanges = lowerRangeArray.ReadPortal();
-  const auto upperRanges = upperRangeArray.ReadPortal();
-  return viskores::Bounds(viskores::Range(lowerRanges.Get(0).Min, upperRanges.Get(0).Max),
-                          viskores::Range(lowerRanges.Get(1).Min, upperRanges.Get(1).Max),
-                          viskores::Range(lowerRanges.Get(2).Min, upperRanges.Get(2).Max));
+  // MinAndMax applies viskores::Min and viskores::Max, which work per component
+  // on Vecs. (viskores::Minimum and viskores::Maximum compare Vecs with
+  // operator<, which is lexicographic.)
+  const viskores::Vec<viskores::Vec3f_64, 2> bounds = viskores::cont::Algorithm::Reduce(
+    corners,
+    viskores::make_Vec(viskores::Vec3f_64(viskores::Infinity64()),
+                       viskores::Vec3f_64(viskores::NegativeInfinity64())),
+    viskores::MinAndMax<viskores::Vec3f_64>{});
+  return viskores::Bounds(bounds[0], bounds[1]);
 }
 
 } // namespace
