@@ -355,6 +355,12 @@ if(Viskores_ENABLE_KOKKOS AND NOT TARGET viskores_kokkos)
 
   if (TARGET viskores_kokkos_cuda)
     kokkos_fix_compile_options()
+    # Viskores calls constexpr functions that carry no device marker from device code, which nvcc
+    # accepts only with this flag (it is set for viskores_cuda above for the same reason). Kokkos
+    # passes the flag on only when it was configured with Kokkos_ENABLE_CUDA_CONSTEXPR. Without it
+    # nvcc warns (#20013-D) and the device code is wrong.
+    set_property(TARGET viskores_kokkos APPEND PROPERTY
+      INTERFACE_COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr>")
   endif()
 endif()
 
