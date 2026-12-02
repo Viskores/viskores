@@ -89,7 +89,7 @@ The second argument, the stencil, is an :class:`viskores::cont::ArrayHandle` of 
 The third argument is an output :class:`viskores::cont::ArrayHandle` whose length is set to the number of true flags in the stencil, and the passed values are put in order in the output array.
 
 :func:`viskores::cont::Algorithm::CopyIf` also accepts an optional fourth argument that is a unary predicate to determine what values in the stencil, the second argument, should be considered true.
-See :secref:`device-algorithms:Predicates and Operators` for more information on unary predicates.
+See :secref:`device-algorithms:Unary Predicates` for more information on unary predicates.
 The unary predicate determines the true or false value of the stencil that determines whether a given entry is copied.
 If no unary predicate is given, then :func:`viskores::cont::Algorithm::CopyIf` will copy all values whose stencil value is not equal to 0 or the closest equivalent to it.
 More specifically, it copies values not equal to :func:`viskores::TypeTraits::ZeroInitialization`.
@@ -202,6 +202,7 @@ The results are returned in an :class:`viskores::cont::ArrayHandle` given in the
 
 There are two specializations of :func:`viskores::cont::Algorithm::LowerBounds`.
 The first takes an additional comparison function that defines the less-than operation.
+Viskores provides several binary predicates documented in :secref:`device-algorithms:Binary Predicates` that can be uses as a comparison with :func:`viskores::cont::Algorithm::LowerBounds`.
 The second specialization takes only two parameters.
 The first is an :class:`viskores::cont::ArrayHandle` of sorted :type:`viskores::Id` values and the second is an :class:`viskores::cont::ArrayHandle` of :type:`viskores::Id` values to find in the first list.
 The results are written back out to the second array.
@@ -229,6 +230,7 @@ Reduce
 The :func:`viskores::cont::Algorithm::Reduce` method takes an input array, initial value, and binary function and computes a "total" of applying the binary function to all entries in the array.
 The provided binary function must be associative, but it need not be commutative.
 There is a specialization of :func:`viskores::cont::Algorithm::Reduce` that does not take a binary function and computes the sum.
+Viskores provides several binary functions documented in :secref:`device-algorithms:Binary Operators` that can be used with :func:`viskores::cont::Algorithm::Reduce`.
 
 .. load-example:: DeviceAdapterAlgorithmReduce
    :file: GuideExampleDeviceAdapterAlgorithms.cxx
@@ -258,6 +260,7 @@ ReduceByKey
 The :func:`viskores::cont::Algorithm::ReduceByKey` method works similarly to the :func:`viskores::cont::Algorithm::Reduce` method except that it takes an additional array of keys, which must be the same length as the values being reduced.
 The arrays are partitioned into segments that have identical adjacent keys, and a separate reduction is performed on each partition.
 The unique keys and reduced values are returned in separate arrays.
+Viskores provides several binary functions documented in :secref:`device-algorithms:Binary Operators` that can be used with :func:`viskores::cont::Algorithm::ReduceByKey`.
 
 .. load-example:: DeviceAdapterAlgorithmReduceByKey
    :file: GuideExampleDeviceAdapterAlgorithms.cxx
@@ -286,6 +289,7 @@ The third value in the output is the sum of the first three values of the input,
 If the input and output array are the same, then the operation is done in place.
 :func:`viskores::cont::Algorithm::ScanInclusive` returns the sum of all values in the input.
 There are two forms of :func:`viskores::cont::Algorithm::ScanInclusive`: one performs the sum using addition whereas the other accepts a custom binary function to use as the sum operator.
+Viskores provides several binary functions documented in :secref:`device-algorithms:Binary Operators` that can be used with :func:`viskores::cont::Algorithm::ScanInclusive`.
 
 .. load-example:: DeviceAdapterAlgorithmScanInclusive
    :file: GuideExampleDeviceAdapterAlgorithms.cxx
@@ -340,6 +344,7 @@ If the input and output array are the same, then the operation is done in place.
 There are two forms of :func:`viskores::cont::Algorithm::ScanExclusive`.
 The first performs the sum using addition.
 The second form accepts a custom binary functor to use as the "sum" operator and a custom initial value instead of 0.
+Viskores provides several binary functions documented in :secref:`device-algorithms:Binary Operators` that can be used with :func:`viskores::cont::Algorithm::ScanExclusive`.
 
 .. load-example:: DeviceAdapterAlgorithmScanExclusive
    :file: GuideExampleDeviceAdapterAlgorithms.cxx
@@ -399,6 +404,7 @@ This means that if you have defined a custom plus operator for ``T`` it must be 
 
 The first form performs the sum using addition.
 The second form accepts a custom binary functor to use as the operator and a custom initial value instead of 0.
+Viskores provides several binary functions documented in :secref:`device-algorithms:Binary Operators` that can be used with :func:`viskores::cont::Algorithm::ScanExtended`.
 
 .. load-example:: DeviceAdapterAlgorithmScanExtended
    :file: GuideExampleDeviceAdapterAlgorithms.cxx
@@ -461,6 +467,7 @@ The :func:`viskores::cont::Algorithm::Sort` method provides an unstable sort of 
 There are two forms of the :func:`viskores::cont::Algorithm::Sort` method.
 The first takes an :class:`viskores::cont::ArrayHandle` and sorts the values in place.
 The second takes an additional argument that is a functor that provides the comparison operation for the sort.
+Viskores provides several binary predicates documented in :secref:`device-algorithms:Binary Predicates` that can be uses as a comparison with :func:`viskores::cont::Algorithm::Sort`.
 
 .. load-example:: DeviceAdapterAlgorithmSort
    :file: GuideExampleDeviceAdapterAlgorithms.cxx
@@ -484,6 +491,7 @@ SortByKey
 The :func:`viskores::cont::Algorithm::SortByKey` method works similarly to the :func:`viskores::cont::Algorithm::Sort` method except that it takes two :class:`viskores::cont::ArrayHandle` objects: an array of keys and a corresponding array of values.
 The sort orders the array of keys in ascending values and also reorders the values so they remain paired with the same key.
 Like :func:`viskores::cont::Algorithm::Sort`, :func:`viskores::cont::Algorithm::SortByKey` has a version that sorts by the default less-than operator and a version that accepts a custom comparison functor.
+Viskores provides several binary predicates documented in :secref:`device-algorithms:Binary Predicates` that can be uses as a comparison with :func:`viskores::cont::Algorithm::SortByKey`.
 
 .. load-example:: DeviceAdapterAlgorithmSortByKey
    :file: GuideExampleDeviceAdapterAlgorithms.cxx
@@ -519,6 +527,7 @@ Transform
 
 The :func:`viskores::cont::Algorithm::Transform` method applies a given binary operation function element-wise on two input arrays, storing the result in a provided output array.
 The number of elements in the input arrays do not have to be the same; the output array will have the same number of elements as the smaller of the two input arrays.
+Viskores provides several unary predicates documented in :secref:`device-algorithms:Unary Predicates` that can be uses as a comparison with :func:`viskores::cont::Algorithm::Transform`.
 
 .. load-example:: DeviceAdapterAlgorithmTransform
    :file: GuideExampleDeviceAdapterAlgorithms.cxx
@@ -576,6 +585,7 @@ The results are returned in an :class:`viskores::cont::ArrayHandle` given in the
 
 There are two specializations of :func:`viskores::cont::Algorithm::UpperBounds`.
 The first takes an additional comparison function that defines the less-than operation.
+Viskores provides several binary predicates documented in :secref:`device-algorithms:Binary Predicates` that can be uses as a comparison with :func:`viskores::cont::Algorithm::UpperBounds`.
 The second takes only two parameters.
 The first is an :class:`viskores::cont::ArrayHandle` of sorted :type:`viskores::Id` values and the second is an :class:`viskores::cont::ArrayHandle` of :type:`viskores::Id` values to find in the first list.
 The results are written back out to the second array.
