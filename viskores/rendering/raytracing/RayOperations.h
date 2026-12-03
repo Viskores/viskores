@@ -10,6 +10,7 @@
 #define viskores_rendering_raytracing_Ray_Operations_h
 
 #include <viskores/Matrix.h>
+#include <viskores/cont/ErrorBadValue.h>
 #include <viskores/rendering/raytracing/Camera.h>
 #include <viskores/rendering/raytracing/ChannelBufferOperations.h>
 #include <viskores/rendering/raytracing/Ray.h>
@@ -288,8 +289,10 @@ public:
   }
 
   template <typename T>
-  static void Resize(Ray<T>& rays, const viskores::Int32 newSize)
+  static void Resize(Ray<T>& rays, const viskores::Id newSize)
   {
+    if (newSize < 0)
+      throw viskores::cont::ErrorBadValue("Ray resize: size cannot be negative");
     if (newSize == rays.NumRays)
       return; //nothing to do
 

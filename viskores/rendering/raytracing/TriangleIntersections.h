@@ -184,15 +184,15 @@ public:
     {
       viskores::Float64 CxBy = viskores::Float64(Cx) * viskores::Float64(By);
       viskores::Float64 CyBx = viskores::Float64(Cy) * viskores::Float64(Bx);
-      u = viskores::Float32(CxBy - CyBx);
+      u = Precision(CxBy - CyBx);
 
       viskores::Float64 AxCy = viskores::Float64(Ax) * viskores::Float64(Cy);
       viskores::Float64 AyCx = viskores::Float64(Ay) * viskores::Float64(Cx);
-      v = viskores::Float32(AxCy - AyCx);
+      v = Precision(AxCy - AyCx);
 
       viskores::Float64 BxAy = viskores::Float64(Bx) * viskores::Float64(Ay);
       viskores::Float64 ByAx = viskores::Float64(By) * viskores::Float64(Ax);
-      w = viskores::Float32(BxAy - ByAx);
+      w = Precision(BxAy - ByAx);
     }
     Precision low = viskores::Min(u, viskores::Min(v, w));
     Precision high = viskores::Max(u, viskores::Max(v, w));
@@ -253,15 +253,15 @@ public:
     {
       viskores::Float64 CxBy = viskores::Float64(Cx) * viskores::Float64(By);
       viskores::Float64 CyBx = viskores::Float64(Cy) * viskores::Float64(Bx);
-      u = viskores::Float32(CxBy - CyBx);
+      u = Precision(CxBy - CyBx);
 
       viskores::Float64 AxCy = viskores::Float64(Ax) * viskores::Float64(Cy);
       viskores::Float64 AyCx = viskores::Float64(Ay) * viskores::Float64(Cx);
-      v = viskores::Float32(AxCy - AyCx);
+      v = Precision(AxCy - AyCx);
 
       viskores::Float64 BxAy = viskores::Float64(Bx) * viskores::Float64(Ay);
       viskores::Float64 ByAx = viskores::Float64(By) * viskores::Float64(Ax);
-      w = viskores::Float32(BxAy - ByAx);
+      w = Precision(BxAy - ByAx);
     }
 
     Precision low = viskores::Min(u, viskores::Min(v, w));

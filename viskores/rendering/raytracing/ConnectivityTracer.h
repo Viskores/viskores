@@ -157,6 +157,9 @@ public:
 
 private:
   template <typename FloatType>
+  void ValidateRayBuffers(const Ray<FloatType>& rays) const;
+
+  template <typename FloatType>
   void IntersectCell(Ray<FloatType>& rays, detail::RayTracking<FloatType>& tracker);
 
   template <typename FloatType>
@@ -193,6 +196,7 @@ protected:
   viskores::Float32 SampleDistance;
   viskores::Id RaysLost;
   IntegrationMode Integrator;
+  viskores::Int32 NumberOfBins = 0;
 
   MeshConnectivityContainer* MeshContainer;
   viskores::cont::CellLocatorGeneral Locator;

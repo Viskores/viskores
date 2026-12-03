@@ -19,9 +19,11 @@
 
 #include <viskores/rendering/Camera.h>
 #include <viskores/rendering/CanvasRayTracer.h>
+#include <viskores/rendering/MapperRayTracer.h>
 #include <viskores/rendering/raytracing/Ray.h>
 #include <viskores/rendering/raytracing/RayTracer.h>
 #include <viskores/rendering/raytracing/TriangleExtractor.h>
+#include <viskores/rendering/raytracing/TriangleIntersector.h>
 
 #include <sstream>
 #include <string>
@@ -33,46 +35,99 @@ namespace
 // Hold configuration state (e.g. active device)
 viskores::cont::InitializeResult Config;
 
-void BenchRayTracing(::benchmark::State& state)
+viskores::cont::DataSet MakeTangle(viskores::Id dimension)
 {
   viskores::source::Tangle maker;
-  maker.SetPointDimensions({ 128, 128, 128 });
-  viskores::cont::DataSet dataset = maker.Execute();
+  maker.SetPointDimensions({ dimension, dimension, dimension });
+  return maker.Execute();
+}
+
+void BenchTriangleExtraction(::benchmark::State& state)
+{
+  auto dataset = MakeTangle(state.range(0));
+  auto cellset = dataset.GetCellSet();
+  viskores::rendering::raytracing::TriangleExtractor extractor;
+  viskores::cont::Timer timer{ Config.Device };
+  for (auto _ : state)
+  {
+    (void)_;
+    timer.Start();
+    extractor.ExtractCells(cellset);
+    timer.Stop();
+    state.SetIterationTime(timer.GetElapsedTime());
+  }
+  state.SetItemsProcessed(state.iterations() * extractor.GetNumberOfTriangles());
+}
+
+void BenchBVHBuild(::benchmark::State& state)
+{
+  auto dataset = MakeTangle(state.range(0));
+  viskores::cont::CoordinateSystem coords = dataset.GetCoordinateSystem();
+  viskores::rendering::raytracing::TriangleExtractor extractor;
+  extractor.ExtractCells(dataset.GetCellSet());
+  auto triangles = extractor.GetTriangles();
+  viskores::cont::Timer timer{ Config.Device };
+  for (auto _ : state)
+  {
+    (void)_;
+    viskores::rendering::raytracing::TriangleIntersector intersector;
+    timer.Start();
+    intersector.SetData(coords, triangles);
+    timer.Stop();
+    state.SetIterationTime(timer.GetElapsedTime());
+  }
+  state.SetItemsProcessed(state.iterations() * extractor.GetNumberOfTriangles());
+}
+
+void BenchRayGeneration(::benchmark::State& state)
+{
+  auto dataset = MakeTangle(state.range(0));
   viskores::cont::CoordinateSystem coords = dataset.GetCoordinateSystem();
 
   viskores::rendering::Camera camera;
-  viskores::Bounds bounds = dataset.GetCoordinateSystem().GetBounds();
+  viskores::Bounds bounds = coords.GetBounds();
   camera.ResetToBounds(bounds);
-
-  viskores::cont::UnknownCellSet cellset = dataset.GetCellSet();
-
-  viskores::rendering::raytracing::TriangleExtractor triExtractor;
-  triExtractor.ExtractCells(cellset);
-
-  auto triIntersector = std::make_shared<viskores::rendering::raytracing::TriangleIntersector>(
-    viskores::rendering::raytracing::TriangleIntersector());
-
-  viskores::rendering::raytracing::RayTracer tracer;
-  triIntersector->SetData(coords, triExtractor.GetTriangles());
-  tracer.AddShapeIntersector(triIntersector);
-
-  viskores::rendering::CanvasRayTracer canvas(1920, 1080);
+  viskores::rendering::CanvasRayTracer canvas(state.range(1), state.range(2));
   viskores::rendering::raytracing::Camera rayCamera = camera.CreateRaytracingCamera(
     viskores::Int32(canvas.GetWidth()), viskores::Int32(canvas.GetHeight()));
   viskores::rendering::raytracing::Ray<viskores::Float32> rays;
+  viskores::cont::Timer timer{ Config.Device };
+  for (auto _ : state)
+  {
+    (void)_;
+    timer.Start();
+    rayCamera.CreateRays(rays, bounds);
+    timer.Stop();
+    state.SetIterationTime(timer.GetElapsedTime());
+  }
+  state.SetItemsProcessed(state.iterations() * rays.NumRays);
+}
+
+void BenchReusedTracerRender(::benchmark::State& state)
+{
+  auto dataset = MakeTangle(state.range(0));
+  viskores::cont::CoordinateSystem coords = dataset.GetCoordinateSystem();
+  viskores::rendering::Camera camera;
+  camera.ResetToBounds(coords.GetBounds());
+  viskores::cont::UnknownCellSet cellset = dataset.GetCellSet();
+  viskores::rendering::raytracing::TriangleExtractor extractor;
+  extractor.ExtractCells(cellset);
+  auto intersector = std::make_shared<viskores::rendering::raytracing::TriangleIntersector>();
+  intersector->SetData(coords, extractor.GetTriangles());
+  viskores::rendering::raytracing::RayTracer tracer;
+  tracer.AddShapeIntersector(intersector);
+  viskores::rendering::CanvasRayTracer canvas(state.range(1), state.range(2));
+  auto rayCamera = camera.CreateRaytracingCamera(viskores::Int32(canvas.GetWidth()),
+                                                 viskores::Int32(canvas.GetHeight()));
+  viskores::rendering::raytracing::Ray<viskores::Float32> rays;
   rayCamera.CreateRays(rays, coords.GetBounds());
-
   rays.Buffers.at(0).InitConst(0.f);
-
   viskores::cont::Field field = dataset.GetField("tangle");
   viskores::Range range = field.GetRange().ReadPortal().Get(0);
-
   tracer.SetField(field, range);
-
   viskores::cont::ArrayHandle<viskores::Vec4ui_8> temp;
   viskores::cont::ColorTable table("cool to warm");
   table.Sample(100, temp);
-
   viskores::cont::ArrayHandle<viskores::Vec4f_32> colors;
   colors.Allocate(100);
   auto portal = colors.WritePortal();
@@ -87,24 +142,67 @@ void BenchRayTracing(::benchmark::State& state)
                          color[3] * conversionToFloatSpace);
     portal.Set(i, t);
   }
-
   tracer.SetColorMap(colors);
-  tracer.Render(rays);
-
   viskores::cont::Timer timer{ Config.Device };
   for (auto _ : state)
   {
     (void)_;
-    timer.Start();
     rayCamera.CreateRays(rays, coords.GetBounds());
+    rays.Buffers.at(0).InitConst(0.f);
+    timer.Start();
     tracer.Render(rays);
     timer.Stop();
-
     state.SetIterationTime(timer.GetElapsedTime());
   }
+  state.SetItemsProcessed(state.iterations() * rays.NumRays);
 }
 
-VISKORES_BENCHMARK(BenchRayTracing);
+void BenchMapperFrame(::benchmark::State& state)
+{
+  auto dataset = MakeTangle(state.range(0));
+  auto cellset = dataset.GetCellSet();
+  auto coords = dataset.GetCoordinateSystem();
+  auto field = dataset.GetField("tangle");
+  auto range = field.GetRange().ReadPortal().Get(0);
+  viskores::rendering::Camera camera;
+  camera.ResetToBounds(coords.GetBounds());
+  viskores::rendering::CanvasRayTracer canvas(state.range(1), state.range(2));
+  viskores::rendering::MapperRayTracer mapper;
+  mapper.SetCanvas(&canvas);
+  mapper.SetShadingOn(true);
+  viskores::cont::ColorTable colorTable("cool to warm");
+  mapper.SetActiveColorTable(colorTable);
+  viskores::cont::Timer timer{ Config.Device };
+  for (auto _ : state)
+  {
+    (void)_;
+    canvas.Clear();
+    timer.Start();
+    mapper.RenderCells(cellset, coords, field, colorTable, camera, range);
+    timer.Stop();
+    state.SetIterationTime(timer.GetElapsedTime());
+  }
+  state.SetItemsProcessed(state.iterations() * cellset.GetNumberOfCells());
+}
+
+void ConfigureGeometrySweep(::benchmark::internal::Benchmark* benchmark)
+{
+  benchmark->Arg(64)->Arg(128);
+}
+
+void ConfigureImageSweep(::benchmark::internal::Benchmark* benchmark)
+{
+  benchmark->Args({ 64, 640, 360 })
+    ->Args({ 64, 1920, 1080 })
+    ->Args({ 128, 640, 360 })
+    ->Args({ 128, 1920, 1080 });
+}
+
+VISKORES_BENCHMARK_APPLY(BenchTriangleExtraction, ConfigureGeometrySweep);
+VISKORES_BENCHMARK_APPLY(BenchBVHBuild, ConfigureGeometrySweep);
+VISKORES_BENCHMARK_APPLY(BenchRayGeneration, ConfigureImageSweep);
+VISKORES_BENCHMARK_APPLY(BenchReusedTracerRender, ConfigureImageSweep);
+VISKORES_BENCHMARK_APPLY(BenchMapperFrame, ConfigureImageSweep);
 
 } // end namespace viskores::benchmarking
 

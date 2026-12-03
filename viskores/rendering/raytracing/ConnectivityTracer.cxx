@@ -30,6 +30,7 @@
 #include <viskores/worklet/WorkletMapTopology.h>
 
 #include <iomanip>
+#include <limits>
 
 #ifndef CELL_SHAPE_ZOO
 #define CELL_SHAPE_ZOO 255
@@ -215,12 +216,17 @@ void ConnectivityTracer::SetVolumeData(const viskores::cont::Field& scalarField,
     throw viskores::cont::ErrorBadValue("Field not associated with cell set or points");
   }
   FieldAssocPoints = ScalarField.IsPointField();
+  if (ScalarField.GetData().GetNumberOfComponentsFlat() != 1)
+    throw viskores::cont::ErrorBadValue("Volume scalar field must have one component");
+  NumberOfBins = 0;
+  HasEmission = false;
 
   this->Integrator = Volume;
 
-  if (MeshContainer == nullptr)
+  if (MeshContainer != nullptr)
   {
     delete MeshContainer;
+    MeshContainer = nullptr;
   }
   MeshConnectivityBuilder builder;
   MeshContainer = builder.BuildConnectivity(cellSet, coords);
@@ -258,9 +264,14 @@ void ConnectivityTracer::SetEnergyData(const viskores::cont::Field& absorption,
   // Do some basic range checking
   if (numBins < 1)
     throw viskores::cont::ErrorBadValue("Number of energy bins is less than 1");
+  if (absorption.GetData().GetNumberOfComponentsFlat() != 1)
+    throw viskores::cont::ErrorBadValue("Absorption field must have one component");
   viskores::Id binCount = ScalarField.GetNumberOfValues();
   viskores::Id cellCount = this->GetNumberOfMeshCells();
-  if (cellCount != (binCount / viskores::Id(numBins)))
+  if (cellCount > 0 && viskores::Id(numBins) > std::numeric_limits<viskores::Id>::max() / cellCount)
+    throw viskores::cont::ErrorBadValue("Absorption bin count overflows Id");
+  const viskores::Id expectedBinCount = cellCount * viskores::Id(numBins);
+  if (binCount != expectedBinCount)
   {
     std::stringstream message;
     message << "Invalid number of absorption bins\n";
@@ -271,8 +282,10 @@ void ConnectivityTracer::SetEnergyData(const viskores::cont::Field& absorption,
   }
   if (HasEmission)
   {
+    if (EmissionField.GetData().GetNumberOfComponentsFlat() != 1)
+      throw viskores::cont::ErrorBadValue("Emission field must have one component");
     binCount = EmissionField.GetNumberOfValues();
-    if (cellCount != (binCount / viskores::Id(numBins)))
+    if (binCount != expectedBinCount)
     {
       std::stringstream message;
       message << "Invalid number of emission bins\n";
@@ -282,12 +295,14 @@ void ConnectivityTracer::SetEnergyData(const viskores::cont::Field& absorption,
       throw viskores::cont::ErrorBadValue(message.str());
     }
   }
+  NumberOfBins = numBins;
   //TODO: Need a way to tell if we have been updated
   this->Integrator = Energy;
 
-  if (MeshContainer == nullptr)
+  if (MeshContainer != nullptr)
   {
     delete MeshContainer;
+    MeshContainer = nullptr;
   }
 
   MeshConnectivityBuilder builder;
@@ -1384,6 +1399,7 @@ void ConnectivityTracer::IntegrateMeshSegment(Ray<FloatType>& rays)
 template <typename FloatType>
 void ConnectivityTracer::FullTrace(Ray<FloatType>& rays)
 {
+  this->ValidateRayBuffers(rays);
 
   this->RaysLost = 0;
   RayOperations::ResetStatus(rays, RAY_EXITED_MESH);
@@ -1425,6 +1441,8 @@ void ConnectivityTracer::FullTrace(Ray<FloatType>& rays)
 template <typename FloatType>
 std::vector<PartialComposite<FloatType>> ConnectivityTracer::PartialTrace(Ray<FloatType>& rays)
 {
+
+  this->ValidateRayBuffers(rays);
 
   //this->CountRayStatus = true;
   bool hasPathLengths = rays.HasBuffer("path_lengths");
@@ -1504,6 +1522,44 @@ std::vector<PartialComposite<FloatType>> ConnectivityTracer::PartialTrace(Ray<Fl
   } while (workRemaining);
 
   return partials;
+}
+
+template <typename FloatType>
+void ConnectivityTracer::ValidateRayBuffers(const Ray<FloatType>& rays) const
+{
+  if (rays.NumRays < 0 || rays.Buffers.empty())
+    throw viskores::cont::ErrorBadValue("ConnectivityTracer requires a valid primary ray buffer");
+
+  const auto& primary = rays.Buffers.front();
+  const viskores::Int32 expectedChannels = this->Integrator == Energy ? this->NumberOfBins : 4;
+  if (primary.GetSize() != rays.NumRays || primary.GetNumChannels() != expectedChannels)
+    throw viskores::cont::ErrorBadValue(
+      "ConnectivityTracer primary ray buffer size or channel count is invalid");
+
+  if (this->Integrator == Energy && this->HasEmission)
+  {
+    bool foundEmission = false;
+    for (const auto& buffer : rays.Buffers)
+    {
+      if (buffer.GetName() == "emission")
+      {
+        foundEmission = true;
+        if (buffer.GetSize() != rays.NumRays || buffer.GetNumChannels() != this->NumberOfBins)
+          throw viskores::cont::ErrorBadValue("ConnectivityTracer emission buffer is malformed");
+        break;
+      }
+    }
+    if (!foundEmission)
+      throw viskores::cont::ErrorBadValue(
+        "ConnectivityTracer requires an 'emission' buffer when emission data is set");
+  }
+
+  for (const auto& buffer : rays.Buffers)
+  {
+    if (buffer.GetName() == "path_lengths" &&
+        (buffer.GetSize() != rays.NumRays || buffer.GetNumChannels() != 1))
+      throw viskores::cont::ErrorBadValue("ConnectivityTracer path_lengths buffer is malformed");
+  }
 }
 
 template class VISKORES_RENDERING_RAYTRACING_EXPORT detail::RayTracking<viskores::Float32>;

@@ -13,6 +13,9 @@
 #include <viskores/rendering/raytracing/Ray.h>
 #include <viskores/rendering/raytracing/RayTracingTypeDefs.h>
 
+#include <viskores/cont/Algorithm.h>
+#include <viskores/cont/ErrorBadValue.h>
+
 #include <viskores/worklet/DispatcherMapField.h>
 #include <viskores/worklet/WorkletMapField.h>
 
@@ -141,8 +144,10 @@ public:
       invDir[2] = rcp_safe(dir[2]);
       viskores::Int32 currentNode;
 
-      viskores::Int32 todo[64];
+      constexpr viskores::Int32 stackSize = 64;
+      viskores::Int32 todo[stackSize];
       viskores::Int32 stackptr = 0;
+      bool stackOverflow = false;
       viskores::Int32 barrier = (viskores::Int32)END_FLAG;
       currentNode = 0;
 
@@ -150,7 +155,7 @@ public:
 
       viskores::Vec<Precision, 3> originDir = origin * invDir;
 
-      while (currentNode != END_FLAG)
+      while (currentNode != END_FLAG && !stackOverflow)
       {
         if (currentNode > -1)
         {
@@ -184,13 +189,23 @@ public:
               if (rightCloser)
               {
                 currentNode = rightChild;
-                stackptr++;
-                todo[stackptr] = leftChild;
+                if (stackptr == stackSize - 1)
+                  stackOverflow = true;
+                else
+                {
+                  stackptr++;
+                  todo[stackptr] = leftChild;
+                }
               }
               else
               {
-                stackptr++;
-                todo[stackptr] = rightChild;
+                if (stackptr == stackSize - 1)
+                  stackOverflow = true;
+                else
+                {
+                  stackptr++;
+                  todo[stackptr] = rightChild;
+                }
               }
             }
           }
@@ -215,6 +230,24 @@ public:
 
       } //while
 
+      if (stackOverflow)
+      {
+        // Preserve correctness for unusually deep trees. This rare fallback checks all leaves.
+        for (viskores::Id leafOffset = 0; leafOffset < leafs.GetNumberOfValues(); leafOffset += 2)
+        {
+          leafIntersector.IntersectLeaf(static_cast<viskores::Int32>(leafOffset),
+                                        origin,
+                                        dir,
+                                        points,
+                                        hitIndex,
+                                        closestDistance,
+                                        minU,
+                                        minV,
+                                        leafs,
+                                        minDistance);
+        }
+      }
+
       if (hitIndex != -1)
         distance = closestDistance;
     } // ()
@@ -227,6 +260,15 @@ public:
                                    LeafIntersectorType& leafIntersector,
                                    viskores::cont::CoordinateSystem& coordsHandle)
   {
+    if (!bvh.GetIsConstructed())
+      throw viskores::cont::ErrorBadValue("Cannot traverse an unconstructed BVH");
+    if (bvh.GetNumberOfAABBs() == 0)
+    {
+      viskores::cont::ArrayHandleConstant<viskores::Id> misses(-1, rays.NumRays);
+      viskores::cont::Algorithm::Copy(misses, rays.HitIdx);
+      viskores::cont::Algorithm::Copy(rays.MaxDistance, rays.Distance);
+      return;
+    }
     viskores::worklet::DispatcherMapField<Intersector> intersectDispatch;
     intersectDispatch.Invoke(rays.Dir,
                              rays.Origin,
