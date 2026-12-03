@@ -11,6 +11,7 @@
 #include <viskores/VectorAnalysis.h>
 #include <viskores/cont/CellSetSingleType.h>
 #include <viskores/cont/DataSet.h>
+#include <viskores/cont/DataSetBuilderExplicit.h>
 #include <viskores/cont/DataSetBuilderUniform.h>
 #include <viskores/cont/testing/Testing.h>
 #include <viskores/filter/clean_grid/CleanGrid.h>
@@ -18,6 +19,8 @@
 #include <viskores/filter/contour/Contour.h>
 
 #include <viskores/io/VTKDataSetWriter.h>
+
+#include <vector>
 
 namespace viskores_ut_mc_normals
 {
@@ -73,6 +76,20 @@ void CheckWinding(const viskores::cont::DataSet& contour)
         normalDirections > 0,
         "Triangle winding and computed normal pointing in different directions.");
     }
+  }
+}
+
+// Verify that the normals point toward larger values of a field with the given gradient.
+void CheckNormalDirection(const viskores::cont::DataSet& contour, const viskores::Vec3f& gradient)
+{
+  viskores::cont::ArrayHandle<viskores::Vec3f> normals;
+  contour.GetPointField("normals").GetData().AsArrayHandle(normals);
+  auto normalsPortal = normals.ReadPortal();
+
+  for (viskores::Id pointId = 0; pointId < normals.GetNumberOfValues(); ++pointId)
+  {
+    VISKORES_TEST_ASSERT(viskores::Dot(normalsPortal.Get(pointId), gradient) > 0,
+                         "Normal pointing toward smaller values of the field.");
   }
 }
 
@@ -213,6 +230,104 @@ void TestNormals(const viskores::cont::DataSet& dataset, bool structured)
   CheckWinding(result);
 }
 
+// Contour one cell of each 3D shape with planes in several directions. Whatever the shape and
+// whichever way the normals are computed, the normals must point toward larger values of the
+// field and the triangles must be wound consistently with them. The fast normals are computed
+// from the triangles, so their direction is the one that depends on the winding.
+void TestWindingPerShape()
+{
+  struct ShapeCase
+  {
+    const char* Name;
+    viskores::UInt8 Shape;
+    std::vector<viskores::Vec3f> Points;
+  };
+  // The right-hand normal of the wedge's triangle (0, 1, 2) points into the cell, toward the
+  // triangle (3, 4, 5).
+  const std::vector<ShapeCase> shapes = {
+    { "tetrahedron",
+      viskores::CELL_SHAPE_TETRA,
+      { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } } },
+    { "hexahedron",
+      viskores::CELL_SHAPE_HEXAHEDRON,
+      { { 0, 0, 0 },
+        { 1, 0, 0 },
+        { 1, 1, 0 },
+        { 0, 1, 0 },
+        { 0, 0, 1 },
+        { 1, 0, 1 },
+        { 1, 1, 1 },
+        { 0, 1, 1 } } },
+    { "wedge",
+      viskores::CELL_SHAPE_WEDGE,
+      { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 }, { 1, 0, 1 }, { 0, 1, 1 } } },
+    { "pyramid",
+      viskores::CELL_SHAPE_PYRAMID,
+      { { 0, 0, 0 }, { 1, 0, 0 }, { 1, 1, 0 }, { 0, 1, 0 }, { 0.5f, 0.5f, 1 } } }
+  };
+
+  for (const ShapeCase& shape : shapes)
+  {
+    std::cout << "\t" << shape.Name << "\n";
+    const viskores::IdComponent numPoints = static_cast<viskores::IdComponent>(shape.Points.size());
+    const std::vector<viskores::UInt8> cellShapes = { shape.Shape };
+    const std::vector<viskores::IdComponent> numIndices = { numPoints };
+    std::vector<viskores::Id> connectivity;
+    viskores::Vec3f center(0);
+    for (viskores::IdComponent pointId = 0; pointId < numPoints; ++pointId)
+    {
+      connectivity.push_back(pointId);
+      center = center + shape.Points[static_cast<std::size_t>(pointId)];
+    }
+    center = center / static_cast<viskores::FloatDefault>(numPoints);
+
+    // Linear fields whose gradients are the cyclic permutations of (1, 0.32, 0.3) with every
+    // combination of signs. With these gradients and iso-values the surface stays clear of
+    // the points of the cell, so no triangle is degenerate.
+    const viskores::Vec3f base(1.0f, 0.32f, 0.3f);
+    viskores::Id numTriangles = 0;
+    for (viskores::IdComponent rotation = 0; rotation < 3; ++rotation)
+    {
+      for (viskores::IdComponent signs = 0; signs < 8; ++signs)
+      {
+        viskores::Vec3f gradient;
+        for (viskores::IdComponent c = 0; c < 3; ++c)
+        {
+          gradient[c] = base[(c + rotation) % 3] * (((signs >> c) & 1) ? -1.0f : 1.0f);
+        }
+        std::vector<viskores::FloatDefault> field;
+        for (const viskores::Vec3f& point : shape.Points)
+        {
+          field.push_back(viskores::Dot(gradient, point - center));
+        }
+        viskores::cont::DataSet dataSet = viskores::cont::DataSetBuilderExplicit::Create(
+          shape.Points, cellShapes, numIndices, connectivity);
+        dataSet.AddPointField("pointvar", field);
+
+        for (viskores::IdComponent level = -1; level <= 1; ++level)
+        {
+          for (bool fastNormals : { false, true })
+          {
+            viskores::filter::contour::Contour mc;
+            mc.SetIsoValue(0, 0.14 * level);
+            mc.SetGenerateNormals(true);
+            mc.SetComputeFastNormals(fastNormals);
+            mc.SetActiveField("pointvar");
+            auto result = mc.Execute(dataSet);
+            if (result.GetNumberOfCells() > 0)
+            {
+              numTriangles += result.GetNumberOfCells();
+              CheckWinding(result);
+              CheckNormalDirection(result, gradient);
+            }
+          }
+        }
+      }
+    }
+    VISKORES_TEST_ASSERT(numTriangles > 0, "No triangles generated for ", shape.Name);
+  }
+}
+
 void TestContourNormals()
 {
   std::cout << "Testing Contour normals generation" << std::endl;
@@ -228,6 +343,9 @@ void TestContourNormals()
   makeUnstructured.SetFieldsToPass("pointvar");
   auto result = makeUnstructured.Execute(dataset);
   TestNormals(result, false);
+
+  std::cout << "\tWinding for each cell shape\n";
+  TestWindingPerShape();
 }
 
 } // namespace
