@@ -79,6 +79,20 @@ void CheckWinding(const viskores::cont::DataSet& contour)
   }
 }
 
+// Verify that the normals point toward larger values of a field with the given gradient.
+void CheckNormalDirection(const viskores::cont::DataSet& contour, const viskores::Vec3f& gradient)
+{
+  viskores::cont::ArrayHandle<viskores::Vec3f> normals;
+  contour.GetPointField("normals").GetData().AsArrayHandle(normals);
+  auto normalsPortal = normals.ReadPortal();
+
+  for (viskores::Id pointId = 0; pointId < normals.GetNumberOfValues(); ++pointId)
+  {
+    VISKORES_TEST_ASSERT(viskores::Dot(normalsPortal.Get(pointId), gradient) > 0,
+                         "Normal pointing toward smaller values of the field.");
+  }
+}
+
 void TestNormals(const viskores::cont::DataSet& dataset, bool structured)
 {
   const viskores::Id numVerts = 16;
@@ -216,8 +230,10 @@ void TestNormals(const viskores::cont::DataSet& dataset, bool structured)
   CheckWinding(result);
 }
 
-// Contour one cell of each 3D shape with planes in several directions. Whatever the shape,
-// the triangles must be wound consistently with the normals computed from the field gradient.
+// Contour one cell of each 3D shape with planes in several directions. Whatever the shape and
+// whichever way the normals are computed, the normals must point toward larger values of the
+// field and the triangles must be wound consistently with them. The fast normals are computed
+// from the triangles, so their direction is the one that depends on the winding.
 void TestWindingPerShape()
 {
   struct ShapeCase
@@ -290,16 +306,20 @@ void TestWindingPerShape()
 
         for (viskores::IdComponent level = -1; level <= 1; ++level)
         {
-          viskores::filter::contour::Contour mc;
-          mc.SetIsoValue(0, 0.14 * level);
-          mc.SetGenerateNormals(true);
-          mc.SetComputeFastNormals(false);
-          mc.SetActiveField("pointvar");
-          auto result = mc.Execute(dataSet);
-          if (result.GetNumberOfCells() > 0)
+          for (bool fastNormals : { false, true })
           {
-            numTriangles += result.GetNumberOfCells();
-            CheckWinding(result);
+            viskores::filter::contour::Contour mc;
+            mc.SetIsoValue(0, 0.14 * level);
+            mc.SetGenerateNormals(true);
+            mc.SetComputeFastNormals(fastNormals);
+            mc.SetActiveField("pointvar");
+            auto result = mc.Execute(dataSet);
+            if (result.GetNumberOfCells() > 0)
+            {
+              numTriangles += result.GetNumberOfCells();
+              CheckWinding(result);
+              CheckNormalDirection(result, gradient);
+            }
           }
         }
       }
