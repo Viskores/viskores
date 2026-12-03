@@ -10,9 +10,12 @@
 
 #include "Sphere.h"
 
+#include <viskores/BinaryOperators.h>
+#include <viskores/cont/Algorithm.h>
 #include <viskores/cont/ArrayCopy.h>
+#include <viskores/cont/ArrayHandleConstant.h>
 #include <viskores/cont/ArrayHandleIndex.h>
-#include <viskores/cont/ArrayRangeCompute.h>
+#include <viskores/cont/Invoker.h>
 #include <viskores/filter/MapFieldPermutation.h>
 #include <viskores/rendering/CanvasRayTracer.h>
 #include <viskores/rendering/raytracing/Camera.h>
@@ -21,12 +24,53 @@
 #include <viskores/rendering/raytracing/RayTracer.h>
 #include <viskores/rendering/raytracing/SphereExtractor.h>
 #include <viskores/rendering/raytracing/SphereIntersector.h>
-
+#include <viskores/worklet/WorkletMapField.h>
 
 #include <numeric>
 
 namespace viskores_device
 {
+
+namespace
+{
+
+// The lower and upper corners of the box around one sphere.
+struct SphereBoxCorners : viskores::worklet::WorkletMapField
+{
+  using ControlSignature = void(FieldIn center, FieldIn radius, FieldOut corners);
+
+  template <typename CenterType>
+  VISKORES_EXEC void operator()(const CenterType& center,
+                                viskores::Float32 radius,
+                                viskores::Vec<viskores::Vec3f_64, 2>& corners) const
+  {
+    const viskores::Float64 r = viskores::Abs(static_cast<viskores::Float64>(radius));
+    corners[0] = viskores::Vec3f_64(center) - viskores::Vec3f_64(r);
+    corners[1] = viskores::Vec3f_64(center) + viskores::Vec3f_64(r);
+  }
+};
+
+// The bounds of spheres around the coordinates, with a radius per coordinate.
+template <typename RadiusArrayType>
+viskores::Bounds SphereBounds(const viskores::cont::CoordinateSystem& coords,
+                              const RadiusArrayType& radii)
+{
+  viskores::cont::ArrayHandle<viskores::Vec<viskores::Vec3f_64, 2>> corners;
+  viskores::cont::Invoker invoke;
+  invoke(SphereBoxCorners{}, coords.GetDataAsMultiplexer(), radii, corners);
+
+  // MinAndMax applies viskores::Min and viskores::Max, which work per component
+  // on Vecs. (viskores::Minimum and viskores::Maximum compare Vecs with
+  // operator<, which is lexicographic.)
+  const viskores::Vec<viskores::Vec3f_64, 2> bounds = viskores::cont::Algorithm::Reduce(
+    corners,
+    viskores::make_Vec(viskores::Vec3f_64(viskores::Infinity64()),
+                       viskores::Vec3f_64(viskores::NegativeInfinity64())),
+    viskores::MinAndMax<viskores::Vec3f_64>{});
+  return viskores::Bounds(bounds[0], bounds[1]);
+}
+
+} // namespace
 
 Sphere::Sphere(ViskoresDeviceGlobalState* s)
   : Geometry(s)
@@ -50,6 +94,7 @@ void Sphere::commitParameters()
 void Sphere::finalize()
 {
   this->Geometry::finalize();
+  this->m_bounds = viskores::Bounds{};
 
   helium::ChangeObserverPtr<Array1D>& positionArray = this->m_vertexAttributes.getParam("position");
   if (!positionArray)
@@ -79,6 +124,16 @@ void Sphere::finalize()
   if (this->m_dataSet.HasField("radius"))
   {
     this->m_radiusRange = this->m_dataSet.GetField("radius").GetRange().ReadPortal().Get(0);
+    viskores::cont::ArrayHandle<viskores::Float32> radii;
+    viskores::cont::ArrayCopyShallowIfPossible(this->m_dataSet.GetField("radius").GetData(), radii);
+    this->m_bounds = SphereBounds(this->m_dataSet.GetCoordinateSystem(), radii);
+  }
+  else
+  {
+    this->m_bounds = SphereBounds(
+      this->m_dataSet.GetCoordinateSystem(),
+      viskores::cont::make_ArrayHandleConstant(
+        this->m_globalRadius, this->m_dataSet.GetCoordinateSystem().GetNumberOfValues()));
   }
 
   auto connIdx = viskores::cont::make_ArrayHandleIndex(numSpheres);
@@ -88,6 +143,11 @@ void Sphere::finalize()
   viskores::cont::CellSetSingleType<> cellSet;
   cellSet.Fill(static_cast<viskores::Id>(numSpheres), viskores::CELL_SHAPE_VERTEX, 1, conn);
   this->m_dataSet.SetCellSet(cellSet);
+}
+
+viskores::Bounds Sphere::bounds() const
+{
+  return this->m_bounds;
 }
 
 void Sphere::SetupIndexBased()
