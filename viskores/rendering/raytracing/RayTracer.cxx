@@ -232,6 +232,8 @@ Camera& RayTracer::GetCamera()
 
 void RayTracer::AddShapeIntersector(std::shared_ptr<ShapeIntersector> intersector)
 {
+  if (!intersector)
+    throw viskores::cont::ErrorBadValue("RayTracer cannot add a null shape intersector");
   NumberOfShapes += intersector->GetNumberOfShapes();
   Intersectors.push_back(intersector);
 }
@@ -251,6 +253,9 @@ void RayTracer::SetField(const viskores::cont::Field& textureField,
   {
     throw viskores::cont::ErrorBadValue("RayTracer texture fields must have 1 or 2 components");
   }
+  if (!textureField.IsPointField() && !textureField.IsCellField())
+    throw viskores::cont::ErrorBadValue(
+      "RayTracer texture field must be associated with points or cells");
   if (textureRanges.GetNumberOfValues() != numberOfComponents)
   {
     throw viskores::cont::ErrorBadValue(
@@ -313,6 +318,7 @@ viskores::Id RayTracer::GetNumberOfShapes() const
 void RayTracer::Clear()
 {
   Intersectors.clear();
+  NumberOfShapes = 0;
 }
 
 template <typename Precision>
@@ -333,6 +339,16 @@ void RayTracer::RenderOnDevice(Ray<Precision>& rays, const viskores::Vec3f_32& l
   size_t numShapes = Intersectors.size();
   if (NumberOfShapes > 0)
   {
+    if (numShapes == 0)
+      throw viskores::cont::ErrorBadValue(
+        "RayTracer has a nonzero shape count but no intersectors");
+    if (ColorMap.GetNumberOfValues() == 0 || ColorMapSize[0] < 1 || ColorMapSize[1] < 1)
+      throw viskores::cont::ErrorBadValue(
+        "RayTracer requires a nonempty color map before rendering");
+    if (!TextureField.IsPointField() && !TextureField.IsCellField())
+      throw viskores::cont::ErrorBadValue(
+        "RayTracer requires a point or cell texture field before rendering");
+
     Timer timer;
     timer.Start();
 

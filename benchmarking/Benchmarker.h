@@ -311,9 +311,7 @@ private:
     {
       std::ostringstream name;
       name << this->BenchName << "<" << viskores::cont::TypeToString<P>() << ">";
-      auto bm = ::benchmark::internal::RegisterBenchmarkInternal(
-        new ::benchmark::internal::FunctionBenchmark(name.str().c_str(),
-                                                     BenchType<P>::GetFunction()));
+      auto bm = ::benchmark::RegisterBenchmark(name.str().c_str(), BenchType<P>::GetFunction());
       this->Apply(bm);
 
       // Always use manual time with viskores::cont::Timer to capture CUDA times accurately.

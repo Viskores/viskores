@@ -86,6 +86,15 @@ void TestTextureCoordinatesAndLookup()
   VISKORES_TEST_ASSERT(test_equal(rendered.Get(1), 0.4f));
   VISKORES_TEST_ASSERT(test_equal(rendered.Get(2), 0.6f));
   VISKORES_TEST_ASSERT(test_equal(rendered.Get(3), 1.0f));
+
+  Ray nextFrameRay;
+  InitializeRay(nextFrameRay);
+  tracer.Render(nextFrameRay);
+  const auto nextFrame = nextFrameRay.Buffers[0].Buffer.ReadPortal();
+  VISKORES_TEST_ASSERT(test_equal(nextFrame.Get(0), 0.2f));
+  VISKORES_TEST_ASSERT(test_equal(nextFrame.Get(1), 0.4f));
+  VISKORES_TEST_ASSERT(test_equal(nextFrame.Get(2), 0.6f));
+  VISKORES_TEST_ASSERT(test_equal(nextFrame.Get(3), 1.0f));
 }
 
 void TestOneDimensionalTexture()
