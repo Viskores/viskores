@@ -15,6 +15,23 @@
 
 #include <atomic>
 
+#if defined(VISKORES_ENABLE_KOKKOS)
+// Kokkos Serial does not provide thread-safe atomics for concurrent Viskores host adapters.
+// Read backend macros before choosing the Kokkos atomic implementation below.
+// KokkosCore_config.h requires its normal Kokkos_Macros.hpp include guard, but
+// loading Kokkos_Macros.hpp here would expose device annotations to host compilers.
+VISKORES_THIRDPARTY_PRE_INCLUDE
+#ifndef KOKKOS_MACROS_HPP
+#define KOKKOS_MACROS_HPP
+#ifndef KOKKOS_CORE_CONFIG_H
+#include <KokkosCore_config.h>
+#endif
+#undef KOKKOS_MACROS_HPP
+#define KOKKOS_DONT_INCLUDE_CORE_CONFIG_H
+#endif
+VISKORES_THIRDPARTY_POST_INCLUDE
+#endif
+
 namespace viskores
 {
 
@@ -267,22 +284,15 @@ VISKORES_EXEC_CONT inline viskores::Float64 AtomicAddImpl(viskores::Float64* add
 }
 } // namespace viskores::detail
 
-#elif defined(VISKORES_ENABLE_KOKKOS)
+#elif defined(VISKORES_ENABLE_KOKKOS) &&                                                          \
+  (!defined(KOKKOS_ENABLE_SERIAL) || defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP) || \
+   defined(KOKKOS_ENABLE_SYCL) || defined(KOKKOS_ENABLE_OPENMPTARGET) ||                          \
+   defined(KOKKOS_ENABLE_OPENACC))
 
 VISKORES_THIRDPARTY_PRE_INCLUDE
-// Superhack! Kokkos_Macros.hpp defines macros to include modifiers like __device__.
-// However, we don't want to actually use those if compiling this with a standard
-// C++ compiler (because this particular code does not run on a device). Thus,
-// we want to disable that behavior when not using the device compiler. To do that,
-// we are going to have to load the KokkosCore_config.h file (which you are not
-// supposed to do), then undefine the device enables if necessary, then load
-// Kokkos_Macros.hpp to finish the state.
+// Kokkos_Macros.hpp defines device annotations. Avoid enabling those when a
+// standard C++ compiler processes this host-side atomic implementation.
 #ifndef KOKKOS_MACROS_HPP
-#define KOKKOS_MACROS_HPP
-#include <KokkosCore_config.h>
-#undef KOKKOS_MACROS_HPP
-#define KOKKOS_DONT_INCLUDE_CORE_CONFIG_H
-
 #if defined(KOKKOS_ENABLE_CUDA) && !defined(VISKORES_CUDA)
 #undef KOKKOS_ENABLE_CUDA
 
