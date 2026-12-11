@@ -62,7 +62,8 @@ viskores::cont::DataSet ContourUncertainGaussianCorrelated::DoExecute(
     return filter.Execute(input);
   }
 
-  throw viskores::cont::ErrorBadValue("Unsupported approach for ContourUncertainGaussianCorrelated.");
+  throw viskores::cont::ErrorBadValue(
+    "Unsupported approach for ContourUncertainGaussianCorrelated.");
 }
 
 } // namespace uncertainty
