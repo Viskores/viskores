@@ -26,4 +26,8 @@ set(unit_tests
   UnitTestMapperGlyphVector.cxx
 )
 
-viskores_unit_tests(SOURCES ${unit_tests})
+set(unit_tests_device
+  UnitTestRayTracingTriangleIntersections.cxx
+)
+
+viskores_unit_tests(SOURCES ${unit_tests} DEVICE_SOURCES ${unit_tests_device})
