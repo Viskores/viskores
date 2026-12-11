@@ -11,7 +11,7 @@ babel==2.18.0
     # via sphinx
 breathe==4.36.0
     # via -r requirements.in
-certifi==2026.7.22
+certifi==2026.10.19
     # via requests
 charset-normalizer==3.4.9
     # via requests
@@ -69,5 +69,5 @@ sphinxcontrib-qthelp==2.0.0
     # via sphinx
 sphinxcontrib-serializinghtml==2.0.0
     # via sphinx
-urllib3==2.7.0
+urllib3==2.8.0
     # via requests

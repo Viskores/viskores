@@ -17,11 +17,32 @@ constexpr static viskores::Id ErrorMessageMaxLength = 1024;
 
 using ErrorMessageView = viskores::cont::kokkos::internal::KokkosViewExec<char>;
 
+// The view of a thread lives until that thread ends, which for the main thread is after `main` returns.
+// An application that initializes Kokkos itself may have finalized it by then, and Kokkos aborts when a
+// view is deallocated after `Kokkos::finalize`. The view is then left alone, as `Free` in KokkosAlloc.cxx
+// leaves buffers alone: the device releases the memory with the process.
+struct ErrorMessageViewHolder
+{
+  ErrorMessageView* View =
+    new ErrorMessageView(std::string("ErrorMessageViewInstance"), ErrorMessageMaxLength);
+
+  ErrorMessageViewHolder() = default;
+  ErrorMessageViewHolder(const ErrorMessageViewHolder&) = delete;
+  void operator=(const ErrorMessageViewHolder&) = delete;
+
+  ~ErrorMessageViewHolder()
+  {
+    if (Kokkos::is_initialized())
+    {
+      delete this->View;
+    }
+  }
+};
+
 ErrorMessageView GetErrorMessageViewInstance()
 {
-  static thread_local ErrorMessageView local(std::string("ErrorMessageViewInstance"),
-                                             ErrorMessageMaxLength);
-  return local;
+  static thread_local ErrorMessageViewHolder local;
+  return *local.View;
 }
 
 } // anonymous namespace

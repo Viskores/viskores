@@ -115,33 +115,38 @@ anari_cpp::Volume ANARIMapperVolume::GetANARIVolume()
   return this->Handles->Volume;
 }
 
-// For the moment, we use ospray conventions
-//    uint8_t VKL_TETRAHEDRON = 10;
-//    uint8_t VKL_HEXAHEDRON = 12;
-//    uint8_t VKL_WEDGE = 13;
-//    uint8_t VKL_PYRAMID = 14;
-//
+const UnstructuredVolumeParameters& ANARIMapperVolume::GetANARIUnstructuredParameters() const
+{
+  return this->Handles->UnstructuredParameters;
+}
+
+const StructuredVolumeParameters& ANARIMapperVolume::GetANARIStructuredParameters() const
+{
+  return this->Handles->StructuredParameters;
+}
+
+// ANARI's KHR_SPATIAL_FIELD_UNSTRUCTURED `cell.type` uses the VTK cell IDs:
+//    10 = tetrahedron, 12 = hexahedron, 13 = wedge, 14 = pyramid
+// Viskores' CELL_SHAPE_* values for these shapes are the same, so they pass through
+// unchanged. Every other shape is marked invalid (255).
+static_assert(viskores::CELL_SHAPE_TETRA == 10 && viskores::CELL_SHAPE_HEXAHEDRON == 12 &&
+                viskores::CELL_SHAPE_WEDGE == 13 && viskores::CELL_SHAPE_PYRAMID == 14,
+              "Viskores cell shape IDs must match ANARI cell.type values");
+
 struct ToAnariCellType
 {
   VISKORES_EXEC_CONT viskores::UInt8 operator()(viskores::UInt8 shape) const
   {
-    if (shape == viskores::CELL_SHAPE_TETRA)
+    switch (shape)
     {
-      return 10;
+      case viskores::CELL_SHAPE_TETRA:
+      case viskores::CELL_SHAPE_HEXAHEDRON:
+      case viskores::CELL_SHAPE_WEDGE:
+      case viskores::CELL_SHAPE_PYRAMID:
+        return shape;
+      default:
+        return viskores::UInt8(-1);
     }
-    else if (shape == viskores::CELL_SHAPE_HEXAHEDRON)
-    {
-      return 14;
-    }
-    else if (shape == viskores::CELL_SHAPE_WEDGE)
-    {
-      return 13;
-    }
-    else if (shape == viskores::CELL_SHAPE_PYRAMID)
-    {
-      return 12;
-    }
-    return uint8_t(-1);
   }
 };
 
@@ -410,11 +415,22 @@ ANARIMapperVolume::ANARIHandles::~ANARIHandles()
 
 void ANARIMapperVolume::ANARIHandles::ReleaseArrays()
 {
-  anari_cpp::release(this->Device, this->StructuredParameters.Data);
-  this->StructuredParameters.Data = nullptr;
+  auto releaseArray = [this](auto& array)
+  {
+    anari_cpp::release(this->Device, array);
+    array = nullptr;
+  };
 
-  anari_cpp::release(this->Device, this->UnstructuredParameters.VertexPosition);
-  this->UnstructuredParameters.VertexPosition = nullptr;
+  releaseArray(this->StructuredParameters.Data);
+  this->StructuredParameters = StructuredVolumeParameters{};
+
+  releaseArray(this->UnstructuredParameters.VertexPosition);
+  releaseArray(this->UnstructuredParameters.VertexData);
+  releaseArray(this->UnstructuredParameters.Index);
+  releaseArray(this->UnstructuredParameters.CellIndex);
+  releaseArray(this->UnstructuredParameters.CellData);
+  releaseArray(this->UnstructuredParameters.CellType);
+  this->UnstructuredParameters.IndexPrefixed = false;
 }
 
 } // namespace anari

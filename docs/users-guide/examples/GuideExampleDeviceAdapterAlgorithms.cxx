@@ -290,7 +290,7 @@ struct DoFunctor
     // sum is 13
 
     viskores::Id product =
-      viskores::cont::Algorithm::Reduce(input, viskores::Id{ 1 }, viskores::Multiply());
+      viskores::cont::Algorithm::Reduce(input, viskores::Id{ 1 }, viskores::Product());
     // product is 30
     ////
     //// END-EXAMPLE DeviceAdapterAlgorithmReduce
@@ -326,7 +326,7 @@ struct DoFunctor
     viskores::cont::ArrayHandle<viskores::Int32> products;
 
     viskores::cont::Algorithm::ReduceByKey(
-      keys, input, uniqueKeys, products, viskores::Multiply());
+      keys, input, uniqueKeys, products, viskores::Product());
 
     // products is { 0, 25, 4, 4536 }
     ////
