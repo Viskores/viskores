@@ -222,18 +222,20 @@ RayTracer::RayTracer()
 
 RayTracer::~RayTracer()
 {
-  Clear();
+  this->Clear();
 }
 
 Camera& RayTracer::GetCamera()
 {
-  return camera;
+  return this->camera;
 }
 
 void RayTracer::AddShapeIntersector(std::shared_ptr<ShapeIntersector> intersector)
 {
-  NumberOfShapes += intersector->GetNumberOfShapes();
-  Intersectors.push_back(intersector);
+  if (!intersector)
+    throw viskores::cont::ErrorBadValue("RayTracer cannot add a null shape intersector");
+  this->NumberOfShapes += intersector->GetNumberOfShapes();
+  this->Intersectors.push_back(intersector);
 }
 
 void RayTracer::SetField(const viskores::cont::Field& textureField,
@@ -251,13 +253,16 @@ void RayTracer::SetField(const viskores::cont::Field& textureField,
   {
     throw viskores::cont::ErrorBadValue("RayTracer texture fields must have 1 or 2 components");
   }
+  if (!textureField.IsPointField() && !textureField.IsCellField())
+    throw viskores::cont::ErrorBadValue(
+      "RayTracer texture field must be associated with points or cells");
   if (textureRanges.GetNumberOfValues() != numberOfComponents)
   {
     throw viskores::cont::ErrorBadValue(
       "RayTracer requires one texture range for each texture field component");
   }
-  TextureField = textureField;
-  TextureRanges = textureRanges;
+  this->TextureField = textureField;
+  this->TextureRanges = textureRanges;
 }
 
 void RayTracer::SetColorMap(const viskores::cont::ArrayHandle<viskores::Vec4f_32>& colorMap)
@@ -276,8 +281,8 @@ void RayTracer::SetColorMap(const viskores::cont::ArrayHandle<viskores::Vec4f_32
     throw viskores::cont::ErrorBadValue(
       "RayTracer color map dimensions must be positive and match the array size");
   }
-  ColorMap = colorMap;
-  ColorMapSize = colorMapSize;
+  this->ColorMap = colorMap;
+  this->ColorMapSize = colorMapSize;
 }
 
 void RayTracer::Render(Ray<viskores::Float32>& rays)
@@ -287,7 +292,7 @@ void RayTracer::Render(Ray<viskores::Float32>& rays)
 
 void RayTracer::Render(Ray<viskores::Float32>& rays, const viskores::Vec3f_32& lightPosition)
 {
-  RenderOnDevice(rays, lightPosition);
+  this->RenderOnDevice(rays, lightPosition);
 }
 
 void RayTracer::Render(Ray<viskores::Float64>& rays)
@@ -297,22 +302,24 @@ void RayTracer::Render(Ray<viskores::Float64>& rays)
 
 void RayTracer::Render(Ray<viskores::Float64>& rays, const viskores::Vec3f_32& lightPosition)
 {
-  RenderOnDevice(rays, lightPosition);
+  this->RenderOnDevice(rays, lightPosition);
 }
 
 void RayTracer::SetShadingOn(bool on)
 {
-  Shade = on;
+  this->Shade = on;
 }
 
 viskores::Id RayTracer::GetNumberOfShapes() const
 {
-  return NumberOfShapes;
+  return this->NumberOfShapes;
 }
 
 void RayTracer::Clear()
 {
-  Intersectors.clear();
+  this->Intersectors.clear();
+  // This cached total must stay in sync with the intersector list after reuse.
+  this->NumberOfShapes = 0;
 }
 
 template <typename Precision>
@@ -327,30 +334,43 @@ void RayTracer::RenderOnDevice(Ray<Precision>& rays, const viskores::Vec3f_32& l
   logger->OpenLogEntry("ray_tracer");
   logger->AddLogData("device", GetDeviceString());
 
-  logger->AddLogData("shapes", NumberOfShapes);
+  logger->AddLogData("shapes", this->NumberOfShapes);
   logger->AddLogData("num_rays", rays.NumRays);
 
-  size_t numShapes = Intersectors.size();
-  if (NumberOfShapes > 0)
+  size_t numShapes = this->Intersectors.size();
+  if (this->NumberOfShapes > 0)
   {
+    // Validate setup before dispatch so stale tracer state fails as a clear input error.
+    if (numShapes == 0)
+      throw viskores::cont::ErrorBadValue(
+        "RayTracer has a nonzero shape count but no intersectors");
+    if (this->ColorMap.GetNumberOfValues() == 0 || this->ColorMapSize[0] < 1 ||
+        this->ColorMapSize[1] < 1)
+      throw viskores::cont::ErrorBadValue(
+        "RayTracer requires a nonempty color map before rendering");
+    if (!this->TextureField.IsPointField() && !this->TextureField.IsCellField())
+      throw viskores::cont::ErrorBadValue(
+        "RayTracer requires a point or cell texture field before rendering");
+
     Timer timer;
     timer.Start();
 
     for (size_t i = 0; i < numShapes; ++i)
     {
-      Intersectors[i]->IntersectRays(rays);
+      this->Intersectors[i]->IntersectRays(rays);
       time = timer.GetElapsedTime();
       logger->AddLogData("intersect", time);
 
       timer.Start();
-      Intersectors[i]->IntersectionData(rays, TextureField, TextureRanges);
+      this->Intersectors[i]->IntersectionData(rays, this->TextureField, this->TextureRanges);
       time = timer.GetElapsedTime();
       logger->AddLogData("intersection_data", time);
       timer.Start();
 
       // Calculate the color at the intersection  point
       detail::SurfaceColor surfaceColor;
-      surfaceColor.run(rays, ColorMap, ColorMapSize, camera, lightPosition, this->Shade);
+      surfaceColor.run(
+        rays, this->ColorMap, this->ColorMapSize, this->camera, lightPosition, this->Shade);
 
       time = timer.GetElapsedTime();
       logger->AddLogData("shade", time);
