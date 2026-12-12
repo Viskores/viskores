@@ -7,6 +7,8 @@
 //============================================================================
 
 
+#include <cmath>
+#include <limits>
 #include <math.h>
 
 #include <viskores/Math.h>
@@ -20,6 +22,7 @@
 #include <viskores/cont/TryExecute.h>
 
 #include <viskores/cont/AtomicArray.h>
+#include <viskores/cont/ErrorBadValue.h>
 
 #include <viskores/rendering/raytracing/BoundingVolumeHierarchy.h>
 #include <viskores/rendering/raytracing/Logger.h>
@@ -552,44 +555,75 @@ VISKORES_CONT void LinearBVHBuilder::SortAABBS(BVHData& bvh, bool singleAABB)
 
 VISKORES_CONT void LinearBVHBuilder::Build(LinearBVH& linearBVH)
 {
-
-  //
-  //
-  // This algorithm needs at least 2 AABBs
-  //
-  bool singleAABB = false;
-  viskores::Id numberOfAABBs = linearBVH.GetNumberOfAABBs();
-  if (numberOfAABBs == 1)
+  const viskores::Id numberOfAABBs = linearBVH.GetNumberOfAABBs();
+  const auto& source = linearBVH.GetAABBs();
+  // Construction indexes all six component arrays by primitive ID, so reject mismatched lengths
+  // before reading any of their portals.
+  const viskores::cont::ArrayHandle<viskores::Float32>* arrays[] = { &source.xmins, &source.ymins,
+                                                                     &source.zmins, &source.xmaxs,
+                                                                     &source.ymaxs, &source.zmaxs };
+  for (const auto* array : arrays)
   {
-    numberOfAABBs = 2;
-    singleAABB = true;
-    viskores::Float32 xmin = linearBVH.AABB.xmins.WritePortal().Get(0);
-    viskores::Float32 ymin = linearBVH.AABB.ymins.WritePortal().Get(0);
-    viskores::Float32 zmin = linearBVH.AABB.zmins.WritePortal().Get(0);
-    viskores::Float32 xmax = linearBVH.AABB.xmaxs.WritePortal().Get(0);
-    viskores::Float32 ymax = linearBVH.AABB.ymaxs.WritePortal().Get(0);
-    viskores::Float32 zmax = linearBVH.AABB.zmaxs.WritePortal().Get(0);
+    if (array->GetNumberOfValues() != numberOfAABBs)
+      throw viskores::cont::ErrorBadValue(
+        "Linear BVH: AABB component arrays must have equal lengths");
+  }
+  // Traversal stores leaf offsets as Int32 values, so reject counts it cannot index safely.
+  if (numberOfAABBs > viskores::Id((std::numeric_limits<viskores::Int32>::max() / 2) + 1))
+    throw viskores::cont::ErrorBadValue("Linear BVH: too many AABBs for 32-bit node indices");
 
-    linearBVH.AABB.xmins.Allocate(2);
-    linearBVH.AABB.ymins.Allocate(2);
-    linearBVH.AABB.zmins.Allocate(2);
-    linearBVH.AABB.xmaxs.Allocate(2);
-    linearBVH.AABB.ymaxs.Allocate(2);
-    linearBVH.AABB.zmaxs.Allocate(2);
-    for (int i = 0; i < 2; ++i)
+  if (numberOfAABBs == 0)
+  {
+    linearBVH.Allocate(0);
+    linearBVH.Leafs.Allocate(0);
+    linearBVH.TotalBounds = viskores::Bounds{};
+    return;
+  }
+
+  // Malformed bounds can invalidate Morton-code normalization and ray/AABB intersection tests.
+  const auto xmins = source.xmins.ReadPortal();
+  const auto ymins = source.ymins.ReadPortal();
+  const auto zmins = source.zmins.ReadPortal();
+  const auto xmaxs = source.xmaxs.ReadPortal();
+  const auto ymaxs = source.ymaxs.ReadPortal();
+  const auto zmaxs = source.zmaxs.ReadPortal();
+  for (viskores::Id i = 0; i < numberOfAABBs; ++i)
+  {
+    const viskores::Float32 mins[] = { xmins.Get(i), ymins.Get(i), zmins.Get(i) };
+    const viskores::Float32 maxs[] = { xmaxs.Get(i), ymaxs.Get(i), zmaxs.Get(i) };
+    for (viskores::IdComponent axis = 0; axis < 3; ++axis)
     {
-      linearBVH.AABB.xmins.WritePortal().Set(i, xmin);
-      linearBVH.AABB.ymins.WritePortal().Set(i, ymin);
-      linearBVH.AABB.zmins.WritePortal().Set(i, zmin);
-      linearBVH.AABB.xmaxs.WritePortal().Set(i, xmax);
-      linearBVH.AABB.ymaxs.WritePortal().Set(i, ymax);
-      linearBVH.AABB.zmaxs.WritePortal().Set(i, zmax);
+      if (!std::isfinite(mins[axis]) || !std::isfinite(maxs[axis]) || mins[axis] > maxs[axis])
+        throw viskores::cont::ErrorBadValue("Linear BVH: AABB bounds must be finite and ordered");
     }
   }
 
+  // Sorting reorders AABBs; use a private copy to preserve the caller's input arrays.
+  AABBs buildAABBs;
+  // The builder needs at least two leaves. Duplicate a singleton in private storage.
+  if (numberOfAABBs == 1)
+  {
+    const viskores::Float32 values[] = { xmins.Get(0), ymins.Get(0), zmins.Get(0),
+                                         xmaxs.Get(0), ymaxs.Get(0), zmaxs.Get(0) };
+    buildAABBs.xmins.AllocateAndFill(2, values[0]);
+    buildAABBs.ymins.AllocateAndFill(2, values[1]);
+    buildAABBs.zmins.AllocateAndFill(2, values[2]);
+    buildAABBs.xmaxs.AllocateAndFill(2, values[3]);
+    buildAABBs.ymaxs.AllocateAndFill(2, values[4]);
+    buildAABBs.zmaxs.AllocateAndFill(2, values[5]);
+  }
+  else
+  {
+    viskores::cont::Algorithm::Copy(source.xmins, buildAABBs.xmins);
+    viskores::cont::Algorithm::Copy(source.ymins, buildAABBs.ymins);
+    viskores::cont::Algorithm::Copy(source.zmins, buildAABBs.zmins);
+    viskores::cont::Algorithm::Copy(source.xmaxs, buildAABBs.xmaxs);
+    viskores::cont::Algorithm::Copy(source.ymaxs, buildAABBs.ymaxs);
+    viskores::cont::Algorithm::Copy(source.zmaxs, buildAABBs.zmaxs);
+  }
 
-  const viskores::Id numBBoxes = numberOfAABBs;
-  BVHData bvh(numBBoxes, linearBVH.GetAABBs());
+  const viskores::Id numBBoxes = numberOfAABBs == 1 ? 2 : numberOfAABBs;
+  BVHData bvh(numBBoxes, buildAABBs);
 
 
   // Find the extent of all bounding boxes to generate normalization for morton codes
@@ -630,7 +664,7 @@ VISKORES_CONT void LinearBVHBuilder::Build(LinearBVH& linearBVH)
                         bvh.mortonCodes);
   linearBVH.Allocate(bvh.GetNumberOfPrimitives());
 
-  SortAABBS(bvh, singleAABB);
+  SortAABBS(bvh, numberOfAABBs == 1);
 
   viskores::worklet::DispatcherMapField<TreeBuilder> treeDispatch(
     TreeBuilder(bvh.GetNumberOfPrimitives()));
@@ -689,28 +723,34 @@ LinearBVH::LinearBVH(const LinearBVH& other)
 
 VISKORES_CONT void LinearBVH::Allocate(const viskores::Id& leafCount)
 {
-  LeafCount = leafCount;
-  FlatBVH.Allocate((leafCount - 1) * 4);
+  // FlatBVH stores four values per internal node; guard the size calculation before multiplying.
+  if (leafCount < 0)
+    throw viskores::cont::ErrorBadValue("Linear BVH: leaf count cannot be negative");
+  if (leafCount > 1 && leafCount - 1 > std::numeric_limits<viskores::Id>::max() / 4)
+    throw viskores::cont::ErrorBadValue("Linear BVH: node allocation size overflows Id");
+  this->LeafCount = leafCount;
+  this->FlatBVH.Allocate(leafCount > 1 ? (leafCount - 1) * 4 : 0);
 }
 
 void LinearBVH::Construct()
 {
-  if (IsConstructed)
+  if (this->IsConstructed)
     return;
-  if (!CanConstruct)
+  if (!this->CanConstruct)
     throw viskores::cont::ErrorBadValue(
       "Linear BVH: coordinates and triangles must be set before calling construct!");
 
   detail::LinearBVHBuilder builder;
   builder.Build(*this);
+  this->IsConstructed = true;
 }
 
 VISKORES_CONT
 void LinearBVH::SetData(AABBs& aabbs)
 {
-  AABB = aabbs;
-  IsConstructed = false;
-  CanConstruct = true;
+  this->AABB = aabbs;
+  this->IsConstructed = false;
+  this->CanConstruct = true;
 }
 
 // explicitly export
@@ -732,17 +772,17 @@ void LinearBVH::SetData(AABBs& aabbs)
 VISKORES_CONT
 bool LinearBVH::GetIsConstructed() const
 {
-  return IsConstructed;
+  return this->IsConstructed;
 }
 
 viskores::Id LinearBVH::GetNumberOfAABBs() const
 {
-  return AABB.xmins.GetNumberOfValues();
+  return this->AABB.xmins.GetNumberOfValues();
 }
 
 AABBs& LinearBVH::GetAABBs()
 {
-  return AABB;
+  return this->AABB;
 }
 }
 }
