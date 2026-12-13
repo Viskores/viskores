@@ -166,10 +166,23 @@ namespace testing
 // integers), and underflows are considered normal in rendering (for example, the specular
 // highlight essentially goes to zero most places).
 
+// GCC 11 through 13 for x86-64 can compute operations on pairs of floats with
+// SSE instructions on all four lanes of a register, without clearing the two
+// unused lanes. Stale values in these lanes, such as signaling NaNs or negative
+// numbers, raise floating point exceptions that the code does not cause. These
+// compilers do this when they vectorize, which they only do when optimizing.
+// GCC 14 clears the unused lanes. See https://gcc.gnu.org/PR110762.
+#if defined(VISKORES_GCC) && defined(__x86_64__) && defined(__OPTIMIZE__) && (__GNUC__ >= 11) && \
+  (__GNUC__ <= 13)
+#define VISKORES_TESTING_SPURIOUS_FPE
+#endif
+
 inline void FloatingPointExceptionTrapEnable()
 {
   // Turn on floating point exception trapping where available
-#if defined(VISKORES_GCC) && !defined(__APPLE__)
+#if defined(VISKORES_TESTING_SPURIOUS_FPE)
+  // Do not trap floating point exceptions that the compiler raises spuriously.
+#elif defined(VISKORES_GCC) && !defined(__APPLE__)
   feenableexcept(FE_DIVBYZERO | FE_OVERFLOW | FE_INVALID);
 #elif defined(__APPLE__) && defined(__MACH__) && defined(VISKORES_TEST_APPLE_FPE)
   std::fenv_t fenv;
