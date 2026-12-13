@@ -64,7 +64,10 @@ public:
   /// Render the scalar fields of the input along rays that the caller created, e.g.,
   /// for a subset of the pixels. The pixel indices of the rays refer to an image of
   /// the width and height of this renderer. Without a camera, there is no surface
-  /// shading.
+  /// shading. Throws `viskores::cont::ErrorBadValue` if a pixel index is outside of the
+  /// image. The render updates the hits and distances of the rays, but leaves their
+  /// buffers and maximum distances as they were, so that rendering the same rays again
+  /// gives the same result: the result holds the fields.
   ScalarRenderer::Result Render(viskores::rendering::raytracing::Ray<viskores::Float32>& rays);
 
 private:
