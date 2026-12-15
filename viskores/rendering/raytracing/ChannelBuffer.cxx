@@ -74,13 +74,12 @@ ChannelBuffer<Precision>::ChannelBuffer(const viskores::Int32 numChannels, const
 {
   if (size < 0)
     throw viskores::cont::ErrorBadValue("ChannelBuffer: Size must be greater that -1");
-  if (numChannels < 0)
-    throw viskores::cont::ErrorBadValue("ChannelBuffer: NumChannels must be greater that -1");
+  const viskores::Id bufferLength = this->CheckedBufferLength(size, numChannels);
 
   this->NumChannels = numChannels;
   this->Size = size;
 
-  Buffer.Allocate(this->Size * this->NumChannels);
+  this->Buffer.Allocate(bufferLength);
 }
 
 template <typename Precision>
@@ -98,7 +97,7 @@ viskores::Id ChannelBuffer<Precision>::GetSize() const
 template <typename Precision>
 viskores::Id ChannelBuffer<Precision>::GetBufferLength() const
 {
-  return this->Size * static_cast<viskores::Id>(this->NumChannels);
+  return this->CheckedBufferLength(this->Size, this->NumChannels);
 }
 
 template <typename Precision>
@@ -141,8 +140,9 @@ void ChannelBuffer<Precision>::Resize(const viskores::Id newSize)
 {
   if (newSize < 0)
     throw viskores::cont::ErrorBadValue("ChannelBuffer resize: Size must be greater than -1");
+  const viskores::Id bufferLength = this->CheckedBufferLength(newSize, this->NumChannels);
+  this->Buffer.Allocate(bufferLength);
   this->Size = newSize;
-  this->Buffer.Allocate(this->Size * static_cast<viskores::Id>(NumChannels));
 }
 
 class ExtractChannel : public viskores::worklet::WorkletMapField
@@ -165,7 +165,7 @@ public:
                                 const BufferPortalType& inBuffer,
                                 const viskores::Id& index) const
   {
-    viskores::Id valueIndex = index * NumChannels + ChannelNum;
+    viskores::Id valueIndex = index * this->NumChannels + this->ChannelNum;
     BOUNDS_CHECK(inBuffer, valueIndex);
     outValue = inBuffer.Get(valueIndex);
   }
@@ -212,10 +212,10 @@ public:
                                 BufferPortalType& outBuffer,
                                 const viskores::Id& index) const
   {
-    viskores::Id sparse = index / NumChannels;
+    viskores::Id sparse = index / this->NumChannels;
     BOUNDS_CHECK(sparseIndexes, sparse);
-    viskores::Id sparseIndex = sparseIndexes.Get(sparse) * NumChannels;
-    viskores::Id outIndex = sparseIndex + index % NumChannels;
+    viskores::Id sparseIndex = sparseIndexes.Get(sparse) * this->NumChannels;
+    viskores::Id outIndex = sparseIndex + index % this->NumChannels;
     BOUNDS_CHECK(outBuffer, outIndex);
     outBuffer.Set(outIndex, inValue);
   }
@@ -327,11 +327,11 @@ public:
   {
     if (maxScalar - minScalar == 0.)
     {
-      InvDeltaScalar = MinScalar;
+      this->InvDeltaScalar = this->MinScalar;
     }
     else
     {
-      InvDeltaScalar = 1.f / (maxScalar - minScalar);
+      this->InvDeltaScalar = 1.f / (maxScalar - minScalar);
     }
   }
   using ControlSignature = void(FieldInOut);
@@ -340,8 +340,8 @@ public:
   VISKORES_EXEC
   void operator()(Precision& value) const
   {
-    value = (value - MinScalar) * InvDeltaScalar;
-    if (Invert)
+    value = (value - this->MinScalar) * this->InvDeltaScalar;
+    if (this->Invert)
       value = 1.f - value;
   }
 }; //class normalize buffer
@@ -368,9 +368,9 @@ struct NormalizeFunctor
     Precision minScalar = static_cast<Precision>(range.Min);
     Precision maxScalar = static_cast<Precision>(range.Max);
     viskores::worklet::DispatcherMapField<NormalizeBuffer<Precision>> dispatcher(
-      NormalizeBuffer<Precision>(minScalar, maxScalar, Invert));
+      NormalizeBuffer<Precision>(minScalar, maxScalar, this->Invert));
     dispatcher.SetDevice(Device());
-    dispatcher.Invoke(Input);
+    dispatcher.Invoke(this->Input);
 
     return true;
   }
@@ -441,7 +441,7 @@ struct ResizeChannelFunctor
   template <typename Device>
   bool operator()(Device device)
   {
-    Self->SetNumChannels(NumChannels, device);
+    this->Self->SetNumChannels(this->NumChannels, device);
     return true;
   }
 };
@@ -468,7 +468,7 @@ struct InitChannelFunctor
   template <typename Device>
   bool operator()(Device device)
   {
-    ChannelBufferOperations::InitChannels(*Self, Signature, device);
+    ChannelBufferOperations::InitChannels(*this->Self, this->Signature, device);
     return true;
   }
 };
@@ -490,7 +490,7 @@ void ChannelBuffer<Precision>::SetNumChannels(const viskores::Int32 numChannels)
 template <typename Precision>
 ChannelBuffer<Precision> ChannelBuffer<Precision>::Copy()
 {
-  ChannelBuffer res(NumChannels, Size);
+  ChannelBuffer res(this->NumChannels, this->Size);
   viskores::cont::Algorithm::Copy(this->Buffer, res.Buffer);
   return res;
 }
