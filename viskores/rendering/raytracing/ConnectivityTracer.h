@@ -47,8 +47,8 @@ public:
 
   RayTracking()
   {
-    EnterDist = &Distance1;
-    ExitDist = &Distance2;
+    this->EnterDist = &this->Distance1;
+    this->ExitDist = &this->Distance2;
   }
 
   void Compact(viskores::cont::ArrayHandle<FloatType>& compactedDistances,
@@ -80,9 +80,9 @@ public:
 
   ~ConnectivityTracer()
   {
-    if (MeshContainer != nullptr)
+    if (this->MeshContainer != nullptr)
     {
-      delete MeshContainer;
+      delete this->MeshContainer;
     }
   }
 
@@ -108,14 +108,14 @@ public:
   void SetSampleDistance(const viskores::Float32& distance);
   void SetColorMap(const viskores::cont::ArrayHandle<viskores::Vec4f_32>& colorMap);
 
-  MeshConnectivityContainer* GetMeshContainer() { return MeshContainer; }
+  MeshConnectivityContainer* GetMeshContainer() { return this->MeshContainer; }
 
   void Init();
 
-  void SetDebugOn(bool on) { CountRayStatus = on; }
+  void SetDebugOn(bool on) { this->CountRayStatus = on; }
 
-  void SetUnitScalar(const viskores::Float32 unitScalar) { UnitScalar = unitScalar; }
-  void SetEpsilon(const viskores::Float64 epsilon) { BumpEpsilon = epsilon; }
+  void SetUnitScalar(const viskores::Float32 unitScalar) { this->UnitScalar = unitScalar; }
+  void SetEpsilon(const viskores::Float64 epsilon) { this->BumpEpsilon = epsilon; }
 
 
   viskores::Id GetNumberOfMeshCells() const;
@@ -157,6 +157,9 @@ public:
 
 private:
   template <typename FloatType>
+  void ValidateRayBuffers(const Ray<FloatType>& rays) const;
+
+  template <typename FloatType>
   void IntersectCell(Ray<FloatType>& rays, detail::RayTracking<FloatType>& tracker);
 
   template <typename FloatType>
@@ -193,6 +196,7 @@ protected:
   viskores::Float32 SampleDistance;
   viskores::Id RaysLost;
   IntegrationMode Integrator;
+  viskores::Int32 NumberOfBins = 0;
 
   MeshConnectivityContainer* MeshContainer;
   viskores::cont::CellLocatorGeneral Locator;

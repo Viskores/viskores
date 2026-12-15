@@ -47,9 +47,42 @@ void RenderTests()
     maker.Make2DUniformDataSet1(), "pointvar", "rendering/raytracer/uniform2D.png", options);
 }
 
+void TestMapperReuseAcrossDataSets()
+{
+  // Render two different datasets through one mapper to catch stale intersectors.
+  viskores::cont::testing::MakeTestDataSet maker;
+  const auto firstData = maker.Make3DRegularDataSet0();
+  const auto secondData = maker.Make3DExplicitDataSet4();
+  const viskores::cont::ColorTable colorTable(viskores::cont::ColorTable::Preset::Inferno);
+  viskores::rendering::Actor firstActor(firstData, "pointvar", colorTable);
+  viskores::rendering::Actor secondActor(secondData, "pointvar", colorTable);
+
+  viskores::rendering::CanvasRayTracer canvas(32, 32);
+  canvas.Clear();
+  viskores::rendering::MapperRayTracer mapper;
+  mapper.SetShadingOn(false);
+
+  viskores::rendering::Camera camera;
+  camera.ResetToBounds(firstActor.GetSpatialBounds());
+  firstActor.Render(mapper, canvas, camera);
+
+  canvas.Clear();
+  camera.ResetToBounds(secondActor.GetSpatialBounds());
+  secondActor.Render(mapper, canvas, camera);
+
+  VISKORES_TEST_ASSERT(canvas.GetColorBuffer().GetNumberOfValues() == 32 * 32,
+                       "Reused ray-tracer mapper must retain valid canvas buffers");
+}
+
+void RunTests()
+{
+  RenderTests();
+  TestMapperReuseAcrossDataSets();
+}
+
 } //namespace
 
 int UnitTestMapperRayTracer(int argc, char* argv[])
 {
-  return viskores::cont::testing::Testing::Run(RenderTests, argc, argv);
+  return viskores::cont::testing::Testing::Run(RunTests, argc, argv);
 }

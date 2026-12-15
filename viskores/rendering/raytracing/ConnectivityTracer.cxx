@@ -30,6 +30,7 @@
 #include <viskores/worklet/WorkletMapTopology.h>
 
 #include <iomanip>
+#include <limits>
 
 #ifndef CELL_SHAPE_ZOO
 #define CELL_SHAPE_ZOO 255
@@ -79,34 +80,34 @@ void RayTracking<FloatType>::Compact(viskores::cont::ArrayHandle<FloatType>& com
   // These distances are stored in the rays, and it has
   // already been compacted.
   //
-  CurrentDistance = compactedDistances;
+  this->CurrentDistance = compactedDistances;
 
   viskores::cont::ArrayHandleCast<viskores::Id, viskores::cont::ArrayHandle<viskores::UInt8>>
     castedMasks(masks);
 
-  bool distance1IsEnter = EnterDist == &Distance1;
+  bool distance1IsEnter = this->EnterDist == &this->Distance1;
 
   viskores::cont::ArrayHandle<FloatType> compactedDistance1;
-  viskores::cont::Algorithm::CopyIf(Distance1, masks, compactedDistance1);
-  Distance1 = compactedDistance1;
+  viskores::cont::Algorithm::CopyIf(this->Distance1, masks, compactedDistance1);
+  this->Distance1 = compactedDistance1;
 
   viskores::cont::ArrayHandle<FloatType> compactedDistance2;
-  viskores::cont::Algorithm::CopyIf(Distance2, masks, compactedDistance2);
-  Distance2 = compactedDistance2;
+  viskores::cont::Algorithm::CopyIf(this->Distance2, masks, compactedDistance2);
+  this->Distance2 = compactedDistance2;
 
   viskores::cont::ArrayHandle<viskores::Int32> compactedExitFace;
-  viskores::cont::Algorithm::CopyIf(ExitFace, masks, compactedExitFace);
-  ExitFace = compactedExitFace;
+  viskores::cont::Algorithm::CopyIf(this->ExitFace, masks, compactedExitFace);
+  this->ExitFace = compactedExitFace;
 
   if (distance1IsEnter)
   {
-    EnterDist = &Distance1;
-    ExitDist = &Distance2;
+    this->EnterDist = &this->Distance1;
+    this->ExitDist = &this->Distance2;
   }
   else
   {
-    EnterDist = &Distance2;
-    ExitDist = &Distance1;
+    this->EnterDist = &this->Distance2;
+    this->ExitDist = &this->Distance1;
   }
 }
 
@@ -115,36 +116,36 @@ void RayTracking<FloatType>::Init(const viskores::Id size,
                                   viskores::cont::ArrayHandle<FloatType>& distances)
 {
 
-  ExitFace.Allocate(size);
-  Distance1.Allocate(size);
-  Distance2.Allocate(size);
+  this->ExitFace.Allocate(size);
+  this->Distance1.Allocate(size);
+  this->Distance2.Allocate(size);
 
-  CurrentDistance = distances;
+  this->CurrentDistance = distances;
   //
   // Set the initial Distances
   //
   viskores::worklet::DispatcherMapField<CopyAndOffset<FloatType>> resetDistancesDispatcher(
     CopyAndOffset<FloatType>(0.0f));
-  resetDistancesDispatcher.Invoke(distances, *EnterDist);
+  resetDistancesDispatcher.Invoke(distances, *this->EnterDist);
 
   //
   // Init the exit faces. This value is used to load the next cell
   // base on the cell and face it left
   //
   viskores::cont::ArrayHandleConstant<viskores::Int32> negOne(-1, size);
-  viskores::cont::Algorithm::Copy(negOne, ExitFace);
+  viskores::cont::Algorithm::Copy(negOne, this->ExitFace);
 
   viskores::cont::ArrayHandleConstant<FloatType> negOnef(-1.f, size);
-  viskores::cont::Algorithm::Copy(negOnef, *ExitDist);
+  viskores::cont::Algorithm::Copy(negOnef, *this->ExitDist);
 }
 
 template <typename FloatType>
 void RayTracking<FloatType>::Swap()
 {
   viskores::cont::ArrayHandle<FloatType>* tmpPtr;
-  tmpPtr = EnterDist;
-  EnterDist = ExitDist;
-  ExitDist = tmpPtr;
+  tmpPtr = this->EnterDist;
+  this->EnterDist = this->ExitDist;
+  this->ExitDist = tmpPtr;
 }
 
 } //namespace detail
@@ -154,45 +155,45 @@ void ConnectivityTracer::Init()
   //
   // Check to see if a sample distance was set
   //
-  viskores::Bounds coordsBounds = Coords.GetBounds();
+  viskores::Bounds coordsBounds = this->Coords.GetBounds();
   viskores::Float64 maxLength = 0.;
   maxLength = viskores::Max(maxLength, coordsBounds.X.Length());
   maxLength = viskores::Max(maxLength, coordsBounds.Y.Length());
   maxLength = viskores::Max(maxLength, coordsBounds.Z.Length());
-  BumpDistance = maxLength * BumpEpsilon;
+  this->BumpDistance = maxLength * this->BumpEpsilon;
 
-  if (SampleDistance <= 0)
+  if (this->SampleDistance <= 0)
   {
-    BoundingBox[0] = viskores::Float32(coordsBounds.X.Min);
-    BoundingBox[1] = viskores::Float32(coordsBounds.X.Max);
-    BoundingBox[2] = viskores::Float32(coordsBounds.Y.Min);
-    BoundingBox[3] = viskores::Float32(coordsBounds.Y.Max);
-    BoundingBox[4] = viskores::Float32(coordsBounds.Z.Min);
-    BoundingBox[5] = viskores::Float32(coordsBounds.Z.Max);
+    this->BoundingBox[0] = viskores::Float32(coordsBounds.X.Min);
+    this->BoundingBox[1] = viskores::Float32(coordsBounds.X.Max);
+    this->BoundingBox[2] = viskores::Float32(coordsBounds.Y.Min);
+    this->BoundingBox[3] = viskores::Float32(coordsBounds.Y.Max);
+    this->BoundingBox[4] = viskores::Float32(coordsBounds.Z.Min);
+    this->BoundingBox[5] = viskores::Float32(coordsBounds.Z.Max);
 
-    BackgroundColor[0] = 1.f;
-    BackgroundColor[1] = 1.f;
-    BackgroundColor[2] = 1.f;
-    BackgroundColor[3] = 1.f;
+    this->BackgroundColor[0] = 1.f;
+    this->BackgroundColor[1] = 1.f;
+    this->BackgroundColor[2] = 1.f;
+    this->BackgroundColor[3] = 1.f;
     const viskores::Float32 defaultSampleRate = 200.f;
     // We need to set some default sample distance
     viskores::Vec3f_32 extent;
-    extent[0] = BoundingBox[1] - BoundingBox[0];
-    extent[1] = BoundingBox[3] - BoundingBox[2];
-    extent[2] = BoundingBox[5] - BoundingBox[4];
-    SampleDistance = viskores::Magnitude(extent) / defaultSampleRate;
+    extent[0] = this->BoundingBox[1] - this->BoundingBox[0];
+    extent[1] = this->BoundingBox[3] - this->BoundingBox[2];
+    extent[2] = this->BoundingBox[5] - this->BoundingBox[4];
+    this->SampleDistance = viskores::Magnitude(extent) / defaultSampleRate;
   }
 }
 
 viskores::Id ConnectivityTracer::GetNumberOfMeshCells() const
 {
-  return CellSet.GetNumberOfCells();
+  return this->CellSet.GetNumberOfCells();
 }
 
 void ConnectivityTracer::SetColorMap(
   const viskores::cont::ArrayHandle<viskores::Vec4f_32>& colorMap)
 {
-  ColorMap = colorMap;
+  this->ColorMap = colorMap;
 }
 
 void ConnectivityTracer::SetVolumeData(const viskores::cont::Field& scalarField,
@@ -202,32 +203,38 @@ void ConnectivityTracer::SetVolumeData(const viskores::cont::Field& scalarField,
                                        const viskores::cont::Field& ghostField)
 {
   //TODO: Need a way to tell if we have been updated
-  ScalarField = scalarField;
-  GhostField = ghostField;
-  ScalarBounds = scalarBounds;
-  CellSet = cellSet;
-  Coords = coords;
-  MeshConnIsConstructed = false;
+  this->ScalarField = scalarField;
+  this->GhostField = ghostField;
+  this->ScalarBounds = scalarBounds;
+  this->CellSet = cellSet;
+  this->Coords = coords;
+  this->MeshConnIsConstructed = false;
 
-  const bool isSupportedField = ScalarField.IsCellField() || ScalarField.IsPointField();
+  const bool isSupportedField = this->ScalarField.IsCellField() || this->ScalarField.IsPointField();
   if (!isSupportedField)
   {
     throw viskores::cont::ErrorBadValue("Field not associated with cell set or points");
   }
-  FieldAssocPoints = ScalarField.IsPointField();
+  this->FieldAssocPoints = this->ScalarField.IsPointField();
+  if (this->ScalarField.GetData().GetNumberOfComponentsFlat() != 1)
+    throw viskores::cont::ErrorBadValue("Volume scalar field must have one component");
+  // Clear energy-only state so this tracer can safely switch back to volume data.
+  this->NumberOfBins = 0;
+  this->HasEmission = false;
 
   this->Integrator = Volume;
 
-  if (MeshContainer == nullptr)
+  if (this->MeshContainer != nullptr)
   {
-    delete MeshContainer;
+    delete this->MeshContainer;
+    this->MeshContainer = nullptr;
   }
   MeshConnectivityBuilder builder;
-  MeshContainer = builder.BuildConnectivity(cellSet, coords);
+  this->MeshContainer = builder.BuildConnectivity(cellSet, coords);
 
-  Locator.SetCellSet(this->CellSet);
-  Locator.SetCoordinates(this->Coords);
-  Locator.Update();
+  this->Locator.SetCellSet(this->CellSet);
+  this->Locator.SetCoordinates(this->Coords);
+  this->Locator.Update();
 }
 
 void ConnectivityTracer::SetEnergyData(const viskores::cont::Field& absorption,
@@ -240,27 +247,33 @@ void ConnectivityTracer::SetEnergyData(const viskores::cont::Field& absorption,
   if (!isSupportedField)
     throw viskores::cont::ErrorBadValue("Absorption Field '" + absorption.GetName() +
                                         "' not associated with cells");
-  ScalarField = absorption;
-  CellSet = cellSet;
-  Coords = coords;
-  MeshConnIsConstructed = false;
+  this->ScalarField = absorption;
+  this->CellSet = cellSet;
+  this->Coords = coords;
+  this->MeshConnIsConstructed = false;
   // Check for emission
-  HasEmission = false;
+  this->HasEmission = false;
 
   if (emission.GetAssociation() != viskores::cont::Field::Association::Any)
   {
     if (emission.GetAssociation() != viskores::cont::Field::Association::Cells)
       throw viskores::cont::ErrorBadValue("Emission Field '" + emission.GetName() +
                                           "' not associated with cells");
-    HasEmission = true;
-    EmissionField = emission;
+    this->HasEmission = true;
+    this->EmissionField = emission;
   }
   // Do some basic range checking
   if (numBins < 1)
     throw viskores::cont::ErrorBadValue("Number of energy bins is less than 1");
-  viskores::Id binCount = ScalarField.GetNumberOfValues();
+  if (absorption.GetData().GetNumberOfComponentsFlat() != 1)
+    throw viskores::cont::ErrorBadValue("Absorption field must have one component");
+  viskores::Id binCount = this->ScalarField.GetNumberOfValues();
   viskores::Id cellCount = this->GetNumberOfMeshCells();
-  if (cellCount != (binCount / viskores::Id(numBins)))
+  if (cellCount > 0 && viskores::Id(numBins) > std::numeric_limits<viskores::Id>::max() / cellCount)
+    throw viskores::cont::ErrorBadValue("Absorption bin count overflows Id");
+  // Require an exact cell-by-bin layout; division alone would accept trailing values.
+  const viskores::Id expectedBinCount = cellCount * viskores::Id(numBins);
+  if (binCount != expectedBinCount)
   {
     std::stringstream message;
     message << "Invalid number of absorption bins\n";
@@ -269,10 +282,12 @@ void ConnectivityTracer::SetEnergyData(const viskores::cont::Field& absorption,
     message << "Number of bins: " << numBins << "\n";
     throw viskores::cont::ErrorBadValue(message.str());
   }
-  if (HasEmission)
+  if (this->HasEmission)
   {
-    binCount = EmissionField.GetNumberOfValues();
-    if (cellCount != (binCount / viskores::Id(numBins)))
+    if (this->EmissionField.GetData().GetNumberOfComponentsFlat() != 1)
+      throw viskores::cont::ErrorBadValue("Emission field must have one component");
+    binCount = this->EmissionField.GetNumberOfValues();
+    if (binCount != expectedBinCount)
     {
       std::stringstream message;
       message << "Invalid number of emission bins\n";
@@ -282,50 +297,53 @@ void ConnectivityTracer::SetEnergyData(const viskores::cont::Field& absorption,
       throw viskores::cont::ErrorBadValue(message.str());
     }
   }
+  this->NumberOfBins = numBins;
   //TODO: Need a way to tell if we have been updated
   this->Integrator = Energy;
 
-  if (MeshContainer == nullptr)
+  if (this->MeshContainer != nullptr)
   {
-    delete MeshContainer;
+    // Replace the prior dataset's connectivity before building the new mesh.
+    delete this->MeshContainer;
+    this->MeshContainer = nullptr;
   }
 
   MeshConnectivityBuilder builder;
-  MeshContainer = builder.BuildConnectivity(cellSet, coords);
-  Locator.SetCellSet(this->CellSet);
-  Locator.SetCoordinates(this->Coords);
-  Locator.Update();
+  this->MeshContainer = builder.BuildConnectivity(cellSet, coords);
+  this->Locator.SetCellSet(this->CellSet);
+  this->Locator.SetCoordinates(this->Coords);
+  this->Locator.Update();
 }
 
 void ConnectivityTracer::SetBackgroundColor(const viskores::Vec4f_32& backgroundColor)
 {
-  BackgroundColor = backgroundColor;
+  this->BackgroundColor = backgroundColor;
 }
 
 void ConnectivityTracer::SetSampleDistance(const viskores::Float32& distance)
 {
   if (distance <= 0.f)
     throw viskores::cont::ErrorBadValue("Sample distance must be positive.");
-  SampleDistance = distance;
+  this->SampleDistance = distance;
 }
 
 void ConnectivityTracer::ResetTimers()
 {
-  IntersectTime = 0.;
-  IntegrateTime = 0.;
-  SampleTime = 0.;
-  LostRayTime = 0.;
-  MeshEntryTime = 0.;
+  this->IntersectTime = 0.;
+  this->IntegrateTime = 0.;
+  this->SampleTime = 0.;
+  this->LostRayTime = 0.;
+  this->MeshEntryTime = 0.;
 }
 
 void ConnectivityTracer::LogTimers()
 {
   Logger* logger = Logger::GetInstance();
-  logger->AddLogData("intersect ", IntersectTime);
-  logger->AddLogData("integrate ", IntegrateTime);
-  logger->AddLogData("sample_cells ", SampleTime);
-  logger->AddLogData("lost_rays ", LostRayTime);
-  logger->AddLogData("mesh_entry", LostRayTime);
+  logger->AddLogData("intersect ", this->IntersectTime);
+  logger->AddLogData("integrate ", this->IntegrateTime);
+  logger->AddLogData("sample_cells ", this->SampleTime);
+  logger->AddLogData("lost_rays ", this->LostRayTime);
+  logger->AddLogData("mesh_entry", this->LostRayTime);
 }
 
 template <typename FloatType>
@@ -336,11 +354,11 @@ void ConnectivityTracer::PrintRayStatus(Ray<FloatType>& rays)
   viskores::Id raysAbandoned = RayOperations::GetStatusCount(rays, RAY_ABANDONED);
   viskores::Id raysExitedDom = RayOperations::GetStatusCount(rays, RAY_EXITED_DOMAIN);
   std::cout << "\r Ray Status " << std::setw(10) << std::left << " Lost " << std::setw(10)
-            << std::left << RaysLost << std::setw(10) << std::left << " Exited " << std::setw(10)
-            << std::left << raysExited << std::setw(10) << std::left << " Active " << std::setw(10)
-            << raysActive << std::setw(10) << std::left << " Abandoned " << std::setw(10)
-            << raysAbandoned << " Exited Domain " << std::setw(10) << std::left << raysExitedDom
-            << "\n";
+            << std::left << this->RaysLost << std::setw(10) << std::left << " Exited "
+            << std::setw(10) << std::left << raysExited << std::setw(10) << std::left << " Active "
+            << std::setw(10) << raysActive << std::setw(10) << std::left << " Abandoned "
+            << std::setw(10) << raysAbandoned << " Exited Domain " << std::setw(10) << std::left
+            << raysExitedDom << "\n";
 }
 
 //
@@ -1162,10 +1180,10 @@ void ConnectivityTracer::IntersectCell(Ray<FloatType>& rays,
                         tracker.ExitFace,
                         rays.Status,
                         rays.Origin,
-                        MeshContainer);
+                        this->MeshContainer);
 
   if (this->CountRayStatus)
-    RaysLost = RayOperations::GetStatusCount(rays, RAY_LOST);
+    this->RaysLost = RayOperations::GetStatusCount(rays, RAY_LOST);
   this->IntersectTime += timer.GetElapsedTime();
 }
 
@@ -1193,7 +1211,7 @@ void ConnectivityTracer::FindLostRays(Ray<FloatType>& rays, detail::RayTracking<
                       rays.Status,
                       rays.Origin,
                       rays.Dir,
-                      MeshContainer,
+                      this->MeshContainer,
                       &this->Locator);
 
   this->LostRayTime += timer.GetElapsedTime();
@@ -1209,7 +1227,7 @@ void ConnectivityTracer::SampleCells(Ray<FloatType>& rays, detail::RayTracking<F
 
   VISKORES_ASSERT(rays.Buffers.at(0).GetNumChannels() == 4);
 
-  if (FieldAssocPoints)
+  if (this->FieldAssocPoints)
   {
     viskores::worklet::DispatcherMapField<SampleP> dispatcher(
       SampleP(this->SampleDistance,
@@ -1224,7 +1242,7 @@ void ConnectivityTracer::SampleCells(Ray<FloatType>& rays, detail::RayTracking<F
                       rays.Dir,
                       rays.Status,
                       rays.Origin,
-                      MeshContainer,
+                      this->MeshContainer,
                       this->ColorMap,
                       rays.Buffers.at(0).Buffer,
                       rays.MaxDistance);
@@ -1238,7 +1256,7 @@ void ConnectivityTracer::SampleCells(Ray<FloatType>& rays, detail::RayTracking<F
 
     dispatcher.Invoke(rays.HitIdx,
                       viskores::rendering::raytracing::GetScalarFieldArray(this->ScalarField),
-                      GhostField.GetData().ExtractComponent<viskores::UInt8>(0),
+                      this->GhostField.GetData().ExtractComponent<viskores::UInt8>(0),
                       *(tracker.EnterDist),
                       *(tracker.ExitDist),
                       tracker.CurrentDistance,
@@ -1257,13 +1275,13 @@ void ConnectivityTracer::IntegrateCells(Ray<FloatType>& rays,
 {
   viskores::cont::Timer timer;
   timer.Start();
-  if (HasEmission)
+  if (this->HasEmission)
   {
     bool divideEmisByAbsorp = false;
     viskores::cont::ArrayHandle<FloatType> absorp = rays.Buffers.at(0).Buffer;
     viskores::cont::ArrayHandle<FloatType> emission = rays.GetBuffer("emission").Buffer;
     viskores::worklet::DispatcherMapField<IntegrateEmission> dispatcher(
-      IntegrateEmission(rays.Buffers.at(0).GetNumChannels(), UnitScalar, divideEmisByAbsorp));
+      IntegrateEmission(rays.Buffers.at(0).GetNumChannels(), this->UnitScalar, divideEmisByAbsorp));
     dispatcher.Invoke(rays.Status,
                       *(tracker.EnterDist),
                       *(tracker.ExitDist),
@@ -1277,7 +1295,7 @@ void ConnectivityTracer::IntegrateCells(Ray<FloatType>& rays,
   else
   {
     viskores::worklet::DispatcherMapField<Integrate> dispatcher(
-      Integrate(rays.Buffers.at(0).GetNumChannels(), UnitScalar));
+      Integrate(rays.Buffers.at(0).GetNumChannels(), this->UnitScalar));
     dispatcher.Invoke(rays.Status,
                       *(tracker.EnterDist),
                       *(tracker.ExitDist),
@@ -1287,7 +1305,7 @@ void ConnectivityTracer::IntegrateCells(Ray<FloatType>& rays,
                       rays.HitIdx);
   }
 
-  IntegrateTime += timer.GetElapsedTime();
+  this->IntegrateTime += timer.GetElapsedTime();
 }
 
 // template <typename FloatType>
@@ -1333,8 +1351,8 @@ void ConnectivityTracer::FindMeshEntry(Ray<FloatType>& rays)
   //
   // if ray misses the external face it will be marked RAY_EXITED_MESH
   //
-  MeshContainer->FindEntry(rays);
-  MeshEntryTime += entryTimer.GetElapsedTime();
+  this->MeshContainer->FindEntry(rays);
+  this->MeshEntryTime += entryTimer.GetElapsedTime();
 }
 
 template <typename FloatType>
@@ -1348,7 +1366,7 @@ void ConnectivityTracer::IntegrateMeshSegment(Ray<FloatType>& rays)
 
   if (this->Integrator == Volume)
   {
-    viskores::worklet::DispatcherMapField<detail::AdjustSample> adispatcher(SampleDistance);
+    viskores::worklet::DispatcherMapField<detail::AdjustSample> adispatcher(this->SampleDistance);
     adispatcher.Invoke(rays.Status, rayTracker.CurrentDistance);
   }
 
@@ -1384,6 +1402,8 @@ void ConnectivityTracer::IntegrateMeshSegment(Ray<FloatType>& rays)
 template <typename FloatType>
 void ConnectivityTracer::FullTrace(Ray<FloatType>& rays)
 {
+  // Catch stale or malformed ray-side buffers before any execution-device work begins.
+  this->ValidateRayBuffers(rays);
 
   this->RaysLost = 0;
   RayOperations::ResetStatus(rays, RAY_EXITED_MESH);
@@ -1398,7 +1418,7 @@ void ConnectivityTracer::FullTrace(Ray<FloatType>& rays)
 
   do
   {
-    FindMeshEntry(rays);
+    this->FindMeshEntry(rays);
 
     if (cullMissedRays)
     {
@@ -1407,7 +1427,7 @@ void ConnectivityTracer::FullTrace(Ray<FloatType>& rays)
       cullMissedRays = false;
     }
 
-    IntegrateMeshSegment(rays);
+    this->IntegrateMeshSegment(rays);
 
     workRemaining = RayOperations::RaysProcessed(rays) != rays.NumRays;
     //
@@ -1426,6 +1446,9 @@ template <typename FloatType>
 std::vector<PartialComposite<FloatType>> ConnectivityTracer::PartialTrace(Ray<FloatType>& rays)
 {
 
+  // Keep partial tracing under the same input-buffer contract as full tracing.
+  this->ValidateRayBuffers(rays);
+
   //this->CountRayStatus = true;
   bool hasPathLengths = rays.HasBuffer("path_lengths");
   this->RaysLost = 0;
@@ -1442,7 +1465,7 @@ std::vector<PartialComposite<FloatType>> ConnectivityTracer::PartialTrace(Ray<Fl
 
   do
   {
-    FindMeshEntry(rays);
+    this->FindMeshEntry(rays);
 
     viskores::cont::ArrayHandle<UInt8> activeRays;
     activeRays = RayOperations::CompactActiveRays(rays);
@@ -1450,14 +1473,14 @@ std::vector<PartialComposite<FloatType>> ConnectivityTracer::PartialTrace(Ray<Fl
     if (rays.NumRays == 0)
       break;
 
-    IntegrateMeshSegment(rays);
+    this->IntegrateMeshSegment(rays);
 
     PartialComposite<FloatType> partial;
     partial.Buffer = rays.Buffers.at(0).Copy();
     viskores::cont::Algorithm::Copy(rays.Distance, partial.Distances);
     viskores::cont::Algorithm::Copy(rays.PixelIdx, partial.PixelIds);
 
-    if (HasEmission && this->Integrator == Energy)
+    if (this->HasEmission && this->Integrator == Energy)
     {
       partial.Intensities = rays.GetBuffer("emission").Copy();
     }
@@ -1481,7 +1504,7 @@ std::vector<PartialComposite<FloatType>> ConnectivityTracer::PartialTrace(Ray<Fl
     else
     {
       rays.Buffers.at(0).InitConst(1.f);
-      if (HasEmission)
+      if (this->HasEmission)
       {
         rays.GetBuffer("emission").InitConst(0.f);
       }
@@ -1504,6 +1527,45 @@ std::vector<PartialComposite<FloatType>> ConnectivityTracer::PartialTrace(Ray<Fl
   } while (workRemaining);
 
   return partials;
+}
+
+template <typename FloatType>
+void ConnectivityTracer::ValidateRayBuffers(const Ray<FloatType>& rays) const
+{
+  // Validate named auxiliary buffers before later lookup or device dispatch assumes their layout.
+  if (rays.NumRays < 0 || rays.Buffers.empty())
+    throw viskores::cont::ErrorBadValue("ConnectivityTracer requires a valid primary ray buffer");
+
+  const auto& primary = rays.Buffers.front();
+  const viskores::Int32 expectedChannels = this->Integrator == Energy ? this->NumberOfBins : 4;
+  if (primary.GetSize() != rays.NumRays || primary.GetNumChannels() != expectedChannels)
+    throw viskores::cont::ErrorBadValue(
+      "ConnectivityTracer primary ray buffer size or channel count is invalid");
+
+  if (this->Integrator == Energy && this->HasEmission)
+  {
+    bool foundEmission = false;
+    for (const auto& buffer : rays.Buffers)
+    {
+      if (buffer.GetName() == "emission")
+      {
+        foundEmission = true;
+        if (buffer.GetSize() != rays.NumRays || buffer.GetNumChannels() != this->NumberOfBins)
+          throw viskores::cont::ErrorBadValue("ConnectivityTracer emission buffer is malformed");
+        break;
+      }
+    }
+    if (!foundEmission)
+      throw viskores::cont::ErrorBadValue(
+        "ConnectivityTracer requires an 'emission' buffer when emission data is set");
+  }
+
+  for (const auto& buffer : rays.Buffers)
+  {
+    if (buffer.GetName() == "path_lengths" &&
+        (buffer.GetSize() != rays.NumRays || buffer.GetNumChannels() != 1))
+      throw viskores::cont::ErrorBadValue("ConnectivityTracer path_lengths buffer is malformed");
+  }
 }
 
 template class VISKORES_RENDERING_RAYTRACING_EXPORT detail::RayTracking<viskores::Float32>;

@@ -86,6 +86,30 @@ void TestTextureCoordinatesAndLookup()
   VISKORES_TEST_ASSERT(test_equal(rendered.Get(1), 0.4f));
   VISKORES_TEST_ASSERT(test_equal(rendered.Get(2), 0.6f));
   VISKORES_TEST_ASSERT(test_equal(rendered.Get(3), 1.0f));
+
+  // A second frame through the same tracer must preserve its texture lookup result.
+  Ray nextFrameRay;
+  InitializeRay(nextFrameRay);
+  tracer.Render(nextFrameRay);
+  const auto nextFrame = nextFrameRay.Buffers[0].Buffer.ReadPortal();
+  VISKORES_TEST_ASSERT(test_equal(nextFrame.Get(0), 0.2f));
+  VISKORES_TEST_ASSERT(test_equal(nextFrame.Get(1), 0.4f));
+  VISKORES_TEST_ASSERT(test_equal(nextFrame.Get(2), 0.6f));
+  VISKORES_TEST_ASSERT(test_equal(nextFrame.Get(3), 1.0f));
+}
+
+void TestRayTracerClearResetsShapeCount()
+{
+  // Clear removes both the intersectors and their cached aggregate shape count.
+  auto intersector = MakeIntersector();
+  viskores::rendering::raytracing::RayTracer tracer;
+  tracer.AddShapeIntersector(intersector);
+  VISKORES_TEST_ASSERT(tracer.GetNumberOfShapes() == intersector->GetNumberOfShapes(),
+                       "Adding an intersector must update the shape count");
+
+  tracer.Clear();
+  VISKORES_TEST_ASSERT(tracer.GetNumberOfShapes() == 0,
+                       "Clearing the tracer must reset the cached shape count");
 }
 
 void TestOneDimensionalTexture()
@@ -126,6 +150,7 @@ void TestOneDimensionalTexture()
 void RunTests()
 {
   TestTextureCoordinatesAndLookup();
+  TestRayTracerClearResetsShapeCount();
   TestOneDimensionalTexture();
 }
 
