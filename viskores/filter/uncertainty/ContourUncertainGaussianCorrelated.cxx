@@ -9,8 +9,8 @@
 #include <viskores/filter/uncertainty/ContourUncertainGaussianCorrelated.h>
 
 #include <viskores/cont/ErrorBadValue.h>
-#include <viskores/filter/uncertainty/ContourUncertainMAGICCorrelatedClosedForm.h>
-#include <viskores/filter/uncertainty/ContourUncertainMAGICCorrelatedMonteCarlo.h>
+#include <viskores/filter/uncertainty/ContourMAGICAnalytical.h>
+#include <viskores/filter/uncertainty/ContourMAGICMonteCarlo.h>
 
 namespace viskores
 {
@@ -50,13 +50,15 @@ viskores::cont::DataSet ContourUncertainGaussianCorrelated::DoExecute(
 {
   if (this->Approach == ApproachEnum::ClosedForm)
   {
-    ContourUncertainMAGICCorrelatedClosedForm filter;
+    ContourMAGICAnalytical filter;
+    filter.SetUseSpatialCorrelation(true);
     ConfigureImplementation(*this, filter);
     return filter.Execute(input);
   }
   if (this->Approach == ApproachEnum::MonteCarlo)
   {
-    ContourUncertainMAGICCorrelatedMonteCarlo filter;
+    ContourMAGICMonteCarlo filter;
+    filter.SetUseSpatialCorrelation(true);
     ConfigureImplementation(*this, filter);
     filter.SetNumberOfSamples(this->NumberOfSamples);
     return filter.Execute(input);

@@ -8,24 +8,20 @@
 
 
 set(uncertainty_headers
+  ContourMAGICAnalytical.h
   ContourUncertainGaussianCorrelated.h
   ContourUncertainGaussianIndependent.h
-  ContourUncertainMAGICCorrelatedClosedForm.h
-  ContourUncertainMAGICCorrelatedMonteCarlo.h
-  ContourUncertainMAGICIndependentClosedForm.h
-  ContourUncertainMAGICIndependentMonteCarlo.h
+  ContourMAGICMonteCarlo.h
   ContourUncertainUniform.h
   ContourUncertainUniformMonteCarlo.h
   FiberUncertainUniform.h
   )
 
 set(uncertainty_sources_device
+  ContourMAGICAnalytical.cxx
   ContourUncertainGaussianCorrelated.cxx
   ContourUncertainGaussianIndependent.cxx
-  ContourUncertainMAGICCorrelatedClosedForm.cxx
-  ContourUncertainMAGICCorrelatedMonteCarlo.cxx
-  ContourUncertainMAGICIndependentClosedForm.cxx
-  ContourUncertainMAGICIndependentMonteCarlo.cxx
+  ContourMAGICMonteCarlo.cxx
   ContourUncertainUniform.cxx
   ContourUncertainUniformMonteCarlo.cxx
   FiberUncertainUniform.cxx

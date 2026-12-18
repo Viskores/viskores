@@ -10,9 +10,9 @@
 #include <viskores/cont/DataSet.h>
 #include <viskores/cont/DataSetBuilderUniform.h>
 #include <viskores/cont/testing/Testing.h>
+#include <viskores/filter/uncertainty/ContourMAGICAnalytical.h>
+#include <viskores/filter/uncertainty/ContourMAGICMonteCarlo.h>
 #include <viskores/filter/uncertainty/ContourUncertainGaussianIndependent.h>
-#include <viskores/filter/uncertainty/ContourUncertainMAGICIndependentClosedForm.h>
-#include <viskores/filter/uncertainty/ContourUncertainMAGICIndependentMonteCarlo.h>
 
 namespace
 {
@@ -57,11 +57,13 @@ viskores::cont::DataSet MakeGaussianIndependentTestDataSet()
 void TestContourUncertainGaussianIndependent()
 {
   using Dispatcher = viskores::filter::uncertainty::ContourUncertainGaussianIndependent;
-  using ClosedForm = viskores::filter::uncertainty::ContourUncertainMAGICIndependentClosedForm;
-  using MonteCarlo = viskores::filter::uncertainty::ContourUncertainMAGICIndependentMonteCarlo;
+  using ClosedForm = viskores::filter::uncertainty::ContourMAGICAnalytical;
+  using MonteCarlo = viskores::filter::uncertainty::ContourMAGICMonteCarlo;
   viskores::cont::DataSet input = MakeGaussianIndependentTestDataSet<viskores::FloatDefault>();
 
   ClosedForm closedFormFilter;
+  VISKORES_TEST_ASSERT(!closedFormFilter.GetUseSpatialCorrelation(),
+                       "Analytical MAGIC must default to independent mode.");
   closedFormFilter.SetMeanField("mean");
   closedFormFilter.SetVarianceField("variance");
   closedFormFilter.SetIsoValue(50.0);

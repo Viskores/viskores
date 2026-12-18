@@ -6,8 +6,8 @@
 //  Certificate of Origin Version 1.1 (DCO 1.1) as stated in DCO.txt.
 //============================================================================
 
-#ifndef viskores_filter_uncertainty_ContourUncertainMAGICIndependentMonteCarlo_h
-#define viskores_filter_uncertainty_ContourUncertainMAGICIndependentMonteCarlo_h
+#ifndef viskores_filter_uncertainty_ContourMAGICAnalytical_h
+#define viskores_filter_uncertainty_ContourMAGICAnalytical_h
 
 #include <viskores/filter/contour/AbstractContour.h>
 #include <viskores/filter/uncertainty/viskores_filter_uncertainty_export.h>
@@ -19,21 +19,30 @@ namespace filter
 namespace uncertainty
 {
 
-/// @brief Visualize isosurface uncertainty for independently Gaussian distributed data.
+/// @brief Visualize isosurface uncertainty for Gaussian distributed data.
 ///
-/// This filter implements the Monte Carlo variant of the MAGIC algorithm. The
-/// input point fields contain the mean and variance of an independent Gaussian
-/// distribution. The output contains the expected edge-crossing positions and
-/// their variances.
-class VISKORES_FILTER_UNCERTAINTY_EXPORT ContourUncertainMAGICIndependentMonteCarlo
+/// This filter implements analytical MAGIC for independent or spatially
+/// correlated Gaussian distributions. Mean and variance point fields are always
+/// required. Independent distributions are used by default. Enable spatial
+/// correlation with SetUseSpatialCorrelation(true) and provide covariance point
+/// fields along X, Y, and Z on a structured 3D grid.
+/// The output contains expected edge-crossing positions and their variances.
+class VISKORES_FILTER_UNCERTAINTY_EXPORT ContourMAGICAnalytical
   : public viskores::filter::contour::AbstractContour
 {
 private:
+  bool UseSpatialCorrelation = false;
   std::string CrossingVarianceName = "variance_edge_crossing";
   std::string ExpectedCrossingName = "expected_edge_crossing";
-  viskores::Id NumberOfSamples = 4000;
 
 public:
+  /// @brief Selects spatially correlated (true) or independent (false) data.
+  /// Independent mode is the default and does not require covariance fields.
+  VISKORES_CONT void SetUseSpatialCorrelation(bool value) { this->UseSpatialCorrelation = value; }
+
+  /// @brief Returns whether spatial correlation is enabled.
+  VISKORES_CONT bool GetUseSpatialCorrelation() const { return this->UseSpatialCorrelation; }
+
   /// @brief Sets the point field containing the Gaussian means.
   VISKORES_CONT void SetMeanField(const std::string& fieldName)
   {
@@ -44,6 +53,24 @@ public:
   VISKORES_CONT void SetVarianceField(const std::string& fieldName)
   {
     this->SetActiveField(1, fieldName, viskores::cont::Field::Association::Points);
+  }
+
+  /// @brief Sets the point field containing covariance along the X axis.
+  VISKORES_CONT void SetRhoXField(const std::string& fieldName)
+  {
+    this->SetActiveField(2, fieldName, viskores::cont::Field::Association::Points);
+  }
+
+  /// @brief Sets the point field containing covariance along the Y axis.
+  VISKORES_CONT void SetRhoYField(const std::string& fieldName)
+  {
+    this->SetActiveField(3, fieldName, viskores::cont::Field::Association::Points);
+  }
+
+  /// @brief Sets the point field containing covariance along the Z axis.
+  VISKORES_CONT void SetRhoZField(const std::string& fieldName)
+  {
+    this->SetActiveField(4, fieldName, viskores::cont::Field::Association::Points);
   }
 
   /// @brief Sets the name of the output crossing-variance field.
@@ -70,15 +97,6 @@ public:
     return this->ExpectedCrossingName;
   }
 
-  /// @brief Sets the number of Monte Carlo samples per edge.
-  VISKORES_CONT void SetNumberOfSamples(viskores::Id numSamples)
-  {
-    this->NumberOfSamples = numSamples;
-  }
-
-  /// @brief Gets the number of Monte Carlo samples per edge.
-  VISKORES_CONT viskores::Id GetNumberOfSamples() const { return this->NumberOfSamples; }
-
 protected:
   VISKORES_CONT viskores::cont::DataSet DoExecute(const viskores::cont::DataSet& input) override;
 };
@@ -87,4 +105,4 @@ protected:
 } // namespace filter
 } // namespace viskores
 
-#endif // viskores_filter_uncertainty_ContourUncertainMAGICIndependentMonteCarlo_h
+#endif // viskores_filter_uncertainty_ContourMAGICAnalytical_h

@@ -10,10 +10,10 @@
 #include <viskores/cont/DataSet.h>
 #include <viskores/cont/DataSetBuilderUniform.h>
 #include <viskores/cont/testing/Testing.h>
+#include <viskores/filter/uncertainty/ContourMAGICAnalytical.h>
+#include <viskores/filter/uncertainty/ContourMAGICMonteCarlo.h>
 #include <viskores/filter/uncertainty/ContourUncertainGaussianCorrelated.h>
 #include <viskores/filter/uncertainty/ContourUncertainGaussianIndependent.h>
-#include <viskores/filter/uncertainty/ContourUncertainMAGICCorrelatedClosedForm.h>
-#include <viskores/filter/uncertainty/ContourUncertainMAGICCorrelatedMonteCarlo.h>
 
 namespace
 {
@@ -63,7 +63,8 @@ void TestContourUncertainGaussianCorrelated()
   viskores::cont::DataSet input = MakeGaussianCorrelatedTestDataSet<viskores::FloatDefault>(0.0f);
   const viskores::FloatDefault isovalue = 50.0;
 
-  viskores::filter::uncertainty::ContourUncertainGaussianCorrelated correlatedFilter;
+  viskores::filter::uncertainty::ContourMAGICAnalytical correlatedFilter;
+  correlatedFilter.SetUseSpatialCorrelation(true);
   correlatedFilter.SetMeanField("mean");
   correlatedFilter.SetVarianceField("variance");
   correlatedFilter.SetRhoXField("rhoX");
@@ -73,12 +74,23 @@ void TestContourUncertainGaussianCorrelated()
   correlatedFilter.SetMergeDuplicatePoints(true);
   viskores::cont::DataSet correlatedOutput = correlatedFilter.Execute(input);
 
-  viskores::filter::uncertainty::ContourUncertainGaussianIndependent independentFilter;
+  // Reuse the same analytical filter to verify switching back to independent mode.
+  auto& independentFilter = correlatedFilter;
+  independentFilter.SetUseSpatialCorrelation(false);
   independentFilter.SetMeanField("mean");
   independentFilter.SetVarianceField("variance");
   independentFilter.SetIsoValue(isovalue);
   independentFilter.SetMergeDuplicatePoints(true);
   viskores::cont::DataSet independentOutput = independentFilter.Execute(input);
+
+  VISKORES_TEST_ASSERT(!correlatedOutput.HasPointField("rhoX") &&
+                         !correlatedOutput.HasPointField("rhoY") &&
+                         !correlatedOutput.HasPointField("rhoZ"),
+                       "Correlated mode must omit edge covariance fields from its output.");
+  VISKORES_TEST_ASSERT(independentOutput.HasPointField("rhoX") &&
+                         independentOutput.HasPointField("rhoY") &&
+                         independentOutput.HasPointField("rhoZ"),
+                       "Independent mode must interpolate selected point fields.");
 
   VISKORES_TEST_ASSERT(correlatedOutput.HasPointField(correlatedFilter.GetCrossingVarianceName()),
                        "Crossing variance output field is missing.");
@@ -144,8 +156,8 @@ void TestContourUncertainGaussianCorrelated()
 void TestClosedFormVsMonteCarlo()
 {
   using Dispatcher = viskores::filter::uncertainty::ContourUncertainGaussianCorrelated;
-  using ClosedForm = viskores::filter::uncertainty::ContourUncertainMAGICCorrelatedClosedForm;
-  using MonteCarlo = viskores::filter::uncertainty::ContourUncertainMAGICCorrelatedMonteCarlo;
+  using ClosedForm = viskores::filter::uncertainty::ContourMAGICAnalytical;
+  using MonteCarlo = viskores::filter::uncertainty::ContourMAGICMonteCarlo;
 
   // Use non-zero rho (0.3) so that the correlated code path is exercised beyond
   // the trivial rho=0 case above.
@@ -153,6 +165,7 @@ void TestClosedFormVsMonteCarlo()
   const viskores::FloatDefault isovalue = 50.0;
 
   ClosedForm closedFormFilter;
+  closedFormFilter.SetUseSpatialCorrelation(true);
   closedFormFilter.SetMeanField("mean");
   closedFormFilter.SetVarianceField("variance");
   closedFormFilter.SetRhoXField("rhoX");
@@ -184,6 +197,7 @@ void TestClosedFormVsMonteCarlo()
                        "Filter produced an empty isosurface; check the isovalue range.");
 
   MonteCarlo monteCarloFilter;
+  monteCarloFilter.SetUseSpatialCorrelation(true);
   monteCarloFilter.SetMeanField("mean");
   monteCarloFilter.SetVarianceField("variance");
   monteCarloFilter.SetRhoXField("rhoX");

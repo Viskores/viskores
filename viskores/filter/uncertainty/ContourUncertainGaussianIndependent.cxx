@@ -8,8 +8,8 @@
 
 #include <viskores/filter/uncertainty/ContourUncertainGaussianIndependent.h>
 
-#include <viskores/filter/uncertainty/ContourUncertainMAGICIndependentClosedForm.h>
-#include <viskores/filter/uncertainty/ContourUncertainMAGICIndependentMonteCarlo.h>
+#include <viskores/filter/uncertainty/ContourMAGICAnalytical.h>
+#include <viskores/filter/uncertainty/ContourMAGICMonteCarlo.h>
 
 namespace viskores
 {
@@ -46,12 +46,13 @@ viskores::cont::DataSet ContourUncertainGaussianIndependent::DoExecute(
 {
   if (this->Approach == ApproachEnum::ClosedForm)
   {
-    ContourUncertainMAGICIndependentClosedForm filter;
+    ContourMAGICAnalytical filter;
+    filter.SetUseSpatialCorrelation(false);
     ConfigureImplementation(*this, filter);
     return filter.Execute(input);
   }
 
-  ContourUncertainMAGICIndependentMonteCarlo filter;
+  ContourMAGICMonteCarlo filter;
   ConfigureImplementation(*this, filter);
   filter.SetNumberOfSamples(this->NumberOfSamples);
   return filter.Execute(input);

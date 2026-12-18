@@ -6,8 +6,8 @@
 //  Certificate of Origin Version 1.1 (DCO 1.1) as stated in DCO.txt.
 //============================================================================
 
-#ifndef viskores_filter_uncertainty_ContourUncertainMAGICCorrelatedMonteCarlo_h
-#define viskores_filter_uncertainty_ContourUncertainMAGICCorrelatedMonteCarlo_h
+#ifndef viskores_filter_uncertainty_ContourMAGICMonteCarlo_h
+#define viskores_filter_uncertainty_ContourMAGICMonteCarlo_h
 
 #include <viskores/filter/contour/AbstractContour.h>
 #include <viskores/filter/uncertainty/viskores_filter_uncertainty_export.h>
@@ -19,20 +19,31 @@ namespace filter
 namespace uncertainty
 {
 
-/// @brief Visualize isosurface uncertainty for spatially correlated Gaussian data.
+/// @brief Visualize isosurface uncertainty for Gaussian distributed data.
 ///
-/// This filter implements the Monte Carlo variant of the correlated MAGIC
-/// algorithm. It requires point fields containing the Gaussian mean, variance,
-/// and covariance along each axis of a structured 3D grid.
-class VISKORES_FILTER_UNCERTAINTY_EXPORT ContourUncertainMAGICCorrelatedMonteCarlo
+/// This filter implements Monte Carlo MAGIC for independent or spatially
+/// correlated Gaussian distributions. Mean and variance point fields are always
+/// required. Independent distributions are used by default. Enable spatial
+/// correlation with SetUseSpatialCorrelation(true) and provide covariance point
+/// fields along X, Y, and Z on a structured 3D grid.
+/// The output contains expected edge-crossing positions and their variances.
+class VISKORES_FILTER_UNCERTAINTY_EXPORT ContourMAGICMonteCarlo
   : public viskores::filter::contour::AbstractContour
 {
 private:
+  viskores::Id NumberOfSamples = 1000;
+  bool UseSpatialCorrelation = false;
   std::string CrossingVarianceName = "variance_edge_crossing";
   std::string ExpectedCrossingName = "expected_edge_crossing";
-  viskores::Id NumberOfSamples = 4000;
 
 public:
+  /// @brief Selects spatially correlated (true) or independent (false) data.
+  /// Independent mode is the default and does not require covariance fields.
+  VISKORES_CONT void SetUseSpatialCorrelation(bool value) { this->UseSpatialCorrelation = value; }
+
+  /// @brief Returns whether spatial correlation is enabled.
+  VISKORES_CONT bool GetUseSpatialCorrelation() const { return this->UseSpatialCorrelation; }
+
   /// @brief Sets the point field containing the Gaussian means.
   VISKORES_CONT void SetMeanField(const std::string& fieldName)
   {
@@ -104,4 +115,4 @@ protected:
 } // namespace filter
 } // namespace viskores
 
-#endif // viskores_filter_uncertainty_ContourUncertainMAGICCorrelatedMonteCarlo_h
+#endif // viskores_filter_uncertainty_ContourMAGICMonteCarlo_h

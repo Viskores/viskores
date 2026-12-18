@@ -12,12 +12,12 @@
 //  Isosurface Uncertainty Visualization for Gaussian Uncertain Data with
 //  Spatial Correlation.
 
-#include <viskores/filter/uncertainty/ContourUncertainMAGICCorrelatedMonteCarlo.h>
+#include <viskores/filter/uncertainty/ContourMAGICAnalytical.h>
 
-#include <viskores/cont/ArrayHandleRandomStandardNormal.h>
 #include <viskores/cont/CellSetStructured.h>
 #include <viskores/filter/contour/Contour.h>
 #include <viskores/filter/uncertainty/worklet/gaussian/ContourUncertainGaussianCorrelated.h>
+#include <viskores/filter/uncertainty/worklet/gaussian/ContourUncertainGaussianIndependent.h>
 #include <viskores/filter/uncertainty/worklet/gaussian/InterpolateFieldWorklet.h>
 
 namespace viskores
@@ -27,12 +27,15 @@ namespace filter
 namespace uncertainty
 {
 
-viskores::cont::DataSet ContourUncertainMAGICCorrelatedMonteCarlo::DoExecute(
-  const viskores::cont::DataSet& input)
+viskores::cont::DataSet ContourMAGICAnalytical::DoExecute(const viskores::cont::DataSet& input)
 {
-  viskores::cont::CellSetStructured<3> cellSet;
-  input.GetCellSet().AsCellSet(cellSet);
-  viskores::Id3 resolution = cellSet.GetPointDimensions();
+  viskores::Id3 resolution(0, 0, 0);
+  if (this->UseSpatialCorrelation)
+  {
+    viskores::cont::CellSetStructured<3> cellSet;
+    input.GetCellSet().AsCellSet(cellSet);
+    resolution = cellSet.GetPointDimensions();
+  }
 
   viskores::filter::contour::Contour contourExtract;
   contourExtract.SetIsoValues(this->IsoValues);
@@ -61,26 +64,35 @@ viskores::cont::DataSet ContourUncertainMAGICCorrelatedMonteCarlo::DoExecute(
   viskores::cont::DataSet contours = contourExtract.Execute(input);
   viskores::cont::UnknownArrayHandle outputVariance;
   viskores::cont::ArrayHandle<viskores::Float64> expectedCrossings;
-  viskores::cont::ArrayHandleRandomStandardNormal<viskores::Float64> randomSamples(
-    this->NumberOfSamples * 2);
 
   auto resolveArray = [&](auto inputVarianceArray)
   {
     using T = typename std::decay_t<decltype(inputVarianceArray)>::ValueType;
     viskores::cont::ArrayHandle<T> variance;
-    viskores::worklet::detail::ComputeEdgeVarianceCorrelatedMonteCarlo(
-      inputVarianceArray,
-      this->GetFieldFromDataSet(2, input).GetData(),
-      this->GetFieldFromDataSet(3, input).GetData(),
-      this->GetFieldFromDataSet(4, input).GetData(),
-      this->GetFieldFromDataSet(0, contours).GetData(),
-      this->GetFieldFromDataSet(0, input).GetData(),
-      contours.GetField("edgeIds").GetData(),
-      randomSamples,
-      this->NumberOfSamples,
-      resolution,
-      variance,
-      expectedCrossings);
+    if (this->UseSpatialCorrelation)
+    {
+      viskores::worklet::detail::ComputeEdgeVarianceCorrelated(
+        inputVarianceArray,
+        this->GetFieldFromDataSet(2, input).GetData(),
+        this->GetFieldFromDataSet(3, input).GetData(),
+        this->GetFieldFromDataSet(4, input).GetData(),
+        this->GetFieldFromDataSet(0, contours).GetData(),
+        this->GetFieldFromDataSet(0, input).GetData(),
+        contours.GetField("edgeIds").GetData(),
+        resolution,
+        variance,
+        expectedCrossings);
+    }
+    else
+    {
+      viskores::worklet::detail::ComputeEdgeVariance(
+        inputVarianceArray,
+        this->GetFieldFromDataSet(0, contours).GetData(),
+        this->GetFieldFromDataSet(0, input).GetData(),
+        contours.GetField("edgeIds").GetData(),
+        variance,
+        expectedCrossings);
+    }
     outputVariance = variance;
   };
   this->CastAndCallScalarField(this->GetFieldFromDataSet(1, input), resolveArray);
@@ -90,13 +102,14 @@ viskores::cont::DataSet ContourUncertainMAGICCorrelatedMonteCarlo::DoExecute(
     outputArray = viskores::worklet::detail::InterpolateField(
       inputArray, contours.GetField("edgeIds").GetData(), expectedCrossings);
   };
-  const std::string rhoXName = this->GetActiveFieldName(2);
-  const std::string rhoYName = this->GetActiveFieldName(3);
-  const std::string rhoZName = this->GetActiveFieldName(4);
+  const std::string rhoXName = this->UseSpatialCorrelation ? this->GetActiveFieldName(2) : "";
+  const std::string rhoYName = this->UseSpatialCorrelation ? this->GetActiveFieldName(3) : "";
+  const std::string rhoZName = this->UseSpatialCorrelation ? this->GetActiveFieldName(4) : "";
   auto mapField = [&](viskores::cont::DataSet& outputData, const viskores::cont::Field& inputField)
   {
     const std::string& fieldName = inputField.GetName();
-    if (fieldName == rhoXName || fieldName == rhoYName || fieldName == rhoZName)
+    if (this->UseSpatialCorrelation &&
+        (fieldName == rhoXName || fieldName == rhoYName || fieldName == rhoZName))
     {
       return;
     }
