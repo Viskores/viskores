@@ -66,6 +66,7 @@
 #include <viskores/cont/DataSet.h>
 #include <viskores/cont/DataSetBuilderUniform.h>
 #include <viskores/cont/DeviceAdapterTag.h>
+#include <viskores/cont/EnvironmentTracker.h>
 #include <viskores/cont/Initialize.h>
 #include <viskores/cont/RuntimeDeviceTracker.h>
 #include <viskores/cont/Timer.h>
