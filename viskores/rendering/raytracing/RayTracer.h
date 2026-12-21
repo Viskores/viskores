@@ -12,6 +12,7 @@
 #include <memory>
 #include <vector>
 
+#include <viskores/Matrix.h>
 #include <viskores/cont/DataSet.h>
 
 #include <viskores/rendering/raytracing/Camera.h>
@@ -36,7 +37,9 @@ protected:
   bool Shade;
 
   template <typename Precision>
-  void RenderOnDevice(Ray<Precision>& rays, const viskores::Vec3f_32& lightPosition);
+  void RenderOnDevice(Ray<Precision>& rays,
+                      const viskores::Vec3f_32& lightPosition,
+                      const viskores::Matrix<viskores::Float32, 4, 4>* shadingTransform = nullptr);
 
 public:
   VISKORES_CONT
@@ -76,6 +79,13 @@ public:
   VISKORES_CONT
   void Render(viskores::rendering::raytracing::Ray<viskores::Float32>& rays,
               const viskores::Vec3f_32& lightPosition);
+  /// Trace local-space rays, transforming intersection points and normals to
+  /// world space for shading. Ray origins, directions and distances stay local.
+  /// The shading transform must be an invertible affine local-to-world matrix.
+  VISKORES_CONT
+  void Render(viskores::rendering::raytracing::Ray<viskores::Float32>& rays,
+              const viskores::Vec3f_32& lightPosition,
+              const viskores::Matrix<viskores::Float32, 4, 4>& shadingTransform);
 
   VISKORES_CONT
   void Render(viskores::rendering::raytracing::Ray<viskores::Float64>& rays);

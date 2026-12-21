@@ -10,6 +10,7 @@
 #define viskores_rendering_raytracing_TriangleIntersections_h
 
 #include <viskores/Math.h>
+#include <limits>
 
 namespace viskores
 {
@@ -304,6 +305,17 @@ VISKORES_EXEC inline void WaterTight::IntersectTri<viskores::Float64>(
   viskores::Float64& v,
   const viskores::Vec3f_64& origin) const
 {
+  // Coplanar rays have no isolated face event. Sheared edge products can
+  // otherwise turn cancellation roundoff into an arbitrary intersection.
+  const auto normal = viskores::Cross(b - a, c - a);
+  const auto products = normal * dir;
+  const double error = 8. * std::numeric_limits<double>::epsilon() *
+    (viskores::Abs(products[0]) + viskores::Abs(products[1]) + viskores::Abs(products[2]));
+  if (viskores::Abs(viskores::Dot(normal, dir)) <= error)
+  {
+    distance = -1.;
+    return;
+  }
   //Find max ray direction
   int kz = 0;
   if (viskores::Abs(dir[0]) > viskores::Abs(dir[1]))
@@ -354,10 +366,10 @@ VISKORES_EXEC inline void WaterTight::IntersectTri<viskores::Float64>(
   const viskores::Float64 Cy = C[ky] - Sy * C[kz];
 
   //scaled barycentric coords
-  u = Cx * By - Cy * Bx;
-  v = Ax * Cy - Ay * Cx;
+  u = viskores::DifferenceOfProducts(Cx, By, Cy, Bx);
+  v = viskores::DifferenceOfProducts(Ax, Cy, Ay, Cx);
 
-  viskores::Float64 w = Bx * Ay - By * Ax;
+  viskores::Float64 w = viskores::DifferenceOfProducts(Bx, Ay, By, Ax);
 
   viskores::Float64 low = viskores::Min(u, viskores::Min(v, w));
   viskores::Float64 high = viskores::Max(u, viskores::Max(v, w));

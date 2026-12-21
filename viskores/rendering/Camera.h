@@ -364,6 +364,16 @@ public:
     this->Camera3D.AspectRatio = aspect;
   }
 
+  /// Full vertical image-plane extent in world units for 3D orthographic projection.
+  /// Zero (the default) selects perspective projection.
+  VISKORES_CONT
+  viskores::Float32 GetOrthographicHeight() const { return this->Camera3D.OrthographicHeight; }
+
+  /// Selects 3D mode. Height must be finite and nonnegative; otherwise throws
+  /// viskores::cont::ErrorBadValue. A positive height selects orthographic projection.
+  VISKORES_CONT
+  void SetOrthographicHeight(viskores::Float32 height);
+
   /// @brief Moves the camera as if a point was dragged along a sphere.
   ///
   /// `TrackballRotate()` takes the normalized screen coordinates (in the range

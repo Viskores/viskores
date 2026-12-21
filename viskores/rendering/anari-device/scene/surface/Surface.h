@@ -32,7 +32,9 @@ struct Surface : public Object
   const Geometry* geometry() const;
   const Material* material() const;
 
-  void render(viskores::rendering::Canvas& canvas, const viskores::rendering::Camera& camera) const;
+  void render(viskores::rendering::Canvas& canvas,
+              const viskores::rendering::Camera& camera,
+              const Instance* instance = nullptr) const;
 
   viskores::Bounds bounds() const;
 

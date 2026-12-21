@@ -9,6 +9,8 @@
 //=============================================================================
 
 #include "Surface.h"
+#include "geometry/Triangle.h"
+#include "material/MatteMaterial.h"
 
 namespace viskores_device
 {
@@ -44,6 +46,18 @@ void Surface::finalize()
   }
 
   this->m_dataSet = this->m_geometry->getDataSet();
+
+  const auto* matte = dynamic_cast<const MatteMaterial*>(this->m_material.get());
+  if (dynamic_cast<const Triangle*>(this->m_geometry.get()) && matte &&
+      matte->getDirectColors(this->m_dataSet, this->m_field))
+  {
+    // Triangle::render interpolates direct colors after reusing the tracer's
+    // ordinary white-material shading. RGB values are not texture coordinates.
+    this->m_colorMap.AllocateAndFill(1, viskores::Vec4f_32(1.f));
+    this->m_colorMapSize = { 1, 1 };
+    this->m_fieldRanges.AllocateAndFill(1, viskores::Range(0.f, 1.f));
+    return;
+  }
 
   ColorMap colorMap;
   this->m_material->getColors(this->m_dataSet, this->m_field, colorMap);
@@ -107,10 +121,16 @@ const Material* Surface::material() const
 }
 
 void Surface::render(viskores::rendering::Canvas& canvas,
-                     const viskores::rendering::Camera& camera) const
+                     const viskores::rendering::Camera& camera,
+                     const Instance* instance) const
 {
-  this->m_geometry->render(
-    canvas, camera, this->m_field, this->m_colorMap, this->m_colorMapSize, this->m_fieldRanges);
+  this->m_geometry->render(canvas,
+                           camera,
+                           this->m_field,
+                           this->m_colorMap,
+                           this->m_colorMapSize,
+                           this->m_fieldRanges,
+                           instance);
 }
 
 viskores::Bounds Surface::bounds() const

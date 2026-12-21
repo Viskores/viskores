@@ -40,16 +40,19 @@ struct MatteMaterial : public Material
                  viskores::cont::Field& field,
                  ColorMap& colorMap) const override;
 
+  // Direct RGB/RGBA attributes are currently supported by the triangle adapter.
+  bool getDirectColors(const viskores::cont::DataSet& data, viskores::cont::Field& field) const;
+
 private:
   helium::ChangeObserverPtr<Sampler> m_sampler;
-  helium::Attribute m_colorAttribute;
-  viskores::Vec3f_32 m_color;
+  helium::Attribute m_colorAttribute{ helium::Attribute::NONE };
+  viskores::Vec3f_32 m_color{ 0.8f, 0.8f, 0.8f };
 
-  helium::Attribute m_opacityAttribute;
-  viskores::Float32 m_opacity;
+  helium::Attribute m_opacityAttribute{ helium::Attribute::NONE };
+  viskores::Float32 m_opacity{ 1.f };
 
-  helium::AlphaMode m_alphaMode;
-  viskores::Float32 m_alphaCutoff;
+  helium::AlphaMode m_alphaMode{ helium::AlphaMode::OPAQUE };
+  viskores::Float32 m_alphaCutoff{ 0.5f };
 };
 
 } // namespace viskores_device

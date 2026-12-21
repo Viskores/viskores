@@ -8,12 +8,22 @@
 
 #include <viskores/rendering/raytracing/ConnectivityTracer.h>
 
+#include <viskores/cont/ArrayCopy.h>
 #include <viskores/cont/DeviceAdapterAlgorithm.h>
 #include <viskores/cont/ErrorBadValue.h>
+#include <viskores/cont/Invoker.h>
 #include <viskores/cont/Timer.h>
 #include <viskores/cont/TryExecute.h>
 #include <viskores/cont/internal/DeviceAdapterListHelpers.h>
 
+#include <viskores/rendering/internal/Hexahedron.h>
+#include <viskores/rendering/internal/Wedge.h>
+#include <viskores/rendering/internal/Pyramid.h>
+#include <viskores/rendering/internal/VolumeCell.h>
+#include <viskores/cont/CellSetExplicit.h>
+#include <viskores/rendering/raytracing/BVHTraverser.h>
+#include <viskores/cont/ArrayHandleIndex.h>
+#include <viskores/cont/ArrayHandleGroupVec.h>
 #include <viskores/rendering/raytracing/Camera.h>
 #include <viskores/rendering/raytracing/CellIntersector.h>
 #include <viskores/rendering/raytracing/CellSampler.h>
@@ -48,6 +58,770 @@ namespace raytracing
 {
 namespace detail
 {
+namespace hex = viskores::rendering::internal::hex;
+
+// Which side of an exact face owns a ray sample? First move forward along the
+// ray; if it lies in the face, symbolically perturb in world +x, then +y, +z.
+// Canonical vertex ordering makes the decision independent of local cell IDs.
+VISKORES_EXEC double OwnershipDot(const viskores::Vec3f_64& normal,
+                                  const viskores::Vec3f_64& vector)
+{
+  return hex::PlanarDot(normal,vector);
+}
+
+VISKORES_EXEC bool OwnsTetraFace(const viskores::Vec3f_64 points[4],
+                                 int opposite,
+                                 const viskores::Vec3f_64& direction)
+{
+  int vertices[3], count = 0;
+  for (int v = 0; v < 4; ++v)
+    if (v != opposite)
+      vertices[count++] = v;
+  for (int a = 0; a < 3; ++a)
+    for (int b = a + 1; b < 3; ++b)
+    {
+      bool less = false;
+      for (int c = 0; c < 3; ++c)
+        if (points[vertices[b]][c] != points[vertices[a]][c])
+        {
+          less = points[vertices[b]][c] < points[vertices[a]][c];
+          break;
+        }
+      if (less)
+      {
+        const int swap = vertices[a];
+        vertices[a] = vertices[b];
+        vertices[b] = swap;
+      }
+    }
+  const auto normal = viskores::Cross(points[vertices[1]] - points[vertices[0]],
+                                      points[vertices[2]] - points[vertices[0]]);
+  const auto inward = viskores::Dot(normal, points[opposite] - points[vertices[0]]);
+  auto side = OwnershipDot(normal, direction);
+  for (int axis = 0; axis < 3 && side == 0.; ++axis)
+    side = normal[axis];
+  return inward != 0. && side != 0. && (inward > 0.) == (side > 0.);
+}
+
+template <typename T, typename Vertices>
+VISKORES_EXEC int TetraOwnershipFace(const viskores::Vec<T, 3>& location,
+                                     const viskores::Vec<T, 3>& direction,
+                                     viskores::Id cell,
+                                     viskores::Vec<T, 3>& pcoords,
+                                     const Vertices& vertices,
+                                     const MeshConnectivity& mesh)
+{
+  viskores::Id indices[8];
+  mesh.GetCellIndices(indices, cell);
+  viskores::Vec3f_64 points[4];
+  for (int v = 0; v < 4; ++v)
+    points[v] = viskores::Vec3f_64(vertices.Get(indices[v]));
+  const viskores::Vec<viskores::Vec<T, 3>, 4> positions{ viskores::Vec<T, 3>(points[0]),
+                                                         viskores::Vec<T, 3>(points[1]),
+                                                         viskores::Vec<T, 3>(points[2]),
+                                                         viskores::Vec<T, 3>(points[3]) };
+  if (viskores::exec::WorldCoordinatesToParametricCoordinates(
+        positions, location, viskores::CellShapeTagTetra{}, pcoords) !=
+      viskores::ErrorCode::Success)
+    return -2;
+  int outside = -1;
+  for (int opposite = 0; opposite < 4; ++opposite)
+  {
+    int face[3], n = 0;
+    for (int v = 0; v < 4; ++v)
+      if (v != opposite)
+        face[n++] = v;
+    for (int i = 0; i < 3; ++i)
+      for (int j = i + 1; j < 3; ++j)
+      {
+        bool less = false;
+        for (int c = 0; c < 3; ++c)
+          if (points[face[j]][c] != points[face[i]][c])
+          {
+            less = points[face[j]][c] < points[face[i]][c];
+            break;
+          }
+        if (less)
+        {
+          const int swap = face[i];
+          face[i] = face[j];
+          face[j] = swap;
+        }
+      }
+    const auto normal =
+      viskores::Cross(points[face[1]] - points[face[0]], points[face[2]] - points[face[0]]);
+    const double inward = viskores::Dot(normal, points[opposite] - points[face[0]]);
+    const double side = OwnershipDot(normal, viskores::Vec3f_64(location) - points[face[0]]);
+    if ((side != 0. && (side > 0.) != (inward > 0.)) ||
+        (side == 0. && !OwnsTetraFace(points, opposite, viskores::Vec3f_64(direction))))
+    {
+      outside = opposite;
+      break;
+    }
+  }
+  if (outside < 0)
+  {
+    for (int c = 0; c < 3; ++c)
+      pcoords[c] = viskores::Max(T(0), pcoords[c]);
+    const T sum = pcoords[0] + pcoords[1] + pcoords[2];
+    if (sum > T(1))
+      pcoords = pcoords / sum;
+    return -1;
+  }
+  CellTables tables;
+  const auto offset = tables.FaceLookUp(tables.CellTypeLookUp(viskores::CELL_SHAPE_TETRA), 0);
+  for (int face = 0; face < 4; ++face)
+  {
+    bool contains = false;
+    for (int v = 1; v <= 3; ++v)
+      contains = contains || tables.ShapesFaceList(offset + face, v) == outside;
+    if (!contains)
+      return face;
+  }
+  return -2;
+}
+
+// Share the same trilinear inverse with warped-face containment and validation.
+template <typename T>
+VISKORES_EXEC bool HexCoordinates(const viskores::Vec<viskores::Vec<T, 3>, 8>& points,
+                                  const viskores::Vec<T, 3>& location,
+                                  viskores::Vec<T, 3>& pc)
+{
+  return hex::Coordinates(points, location, pc);
+}
+
+template <typename T, typename Vertices>
+VISKORES_EXEC int HexOwnershipFace(const viskores::Vec<T, 3>& location,
+                                   const viskores::Vec<T, 3>& direction,
+                                   viskores::Id cell,
+                                   const Vertices& vertices,
+                                   const MeshConnectivity& mesh)
+{
+  viskores::Id indices[8];
+  mesh.GetCellIndices(indices, cell);
+  viskores::Vec<viskores::Vec<T, 3>, 8> points;
+  for (int v = 0; v < 8; ++v)
+    points[v] = viskores::Vec<T, 3>(vertices.Get(indices[v]));
+  viskores::Vec<T, 3> pc;
+  if (!hex::Coordinates(points, location, pc))
+    return -2;
+  viskores::Vec<T, 3> mapped, jacobian[3];
+  hex::Evaluate(points, pc, mapped, jacobian);
+  const T tolerance = viskores::Max(T(1.e-7), T(128) * std::numeric_limits<T>::epsilon());
+  const int lowFace[3] = { 3, 0, 4 }, highFace[3] = { 1, 2, 5 };
+  for (int axis = 0; axis < 3; ++axis)
+  {
+    if (pc[axis] < -tolerance)
+      return lowFace[axis];
+    if (pc[axis] > T(1) + tolerance)
+      return highFace[axis];
+    for (int side = 0; side < 2; ++side)
+      if (viskores::Abs(pc[axis] - T(side)) <= tolerance)
+      {
+        const int face = side ? highFace[axis] : lowFace[axis];
+        hex::Patch patch;
+        for (int v = 0; v < 4; ++v)
+          patch[v] = viskores::Vec3f_64(points[hex::FaceCorner(face, v)]);
+        const auto inward = viskores::Vec3f_64(jacobian[axis]) * (side ? -1. : 1.);
+        if (!hex::Owns(patch, viskores::Vec3f_64(location), viskores::Vec3f_64(direction), inward))
+          return face;
+      }
+  }
+  return -1;
+}
+
+// Planar wedge/pyramid boundary predicates use canonical world-coordinate vertices,
+// followed by ray direction and world-axis ties, just like planar tet faces.
+template <typename T, typename Vertices>
+VISKORES_EXEC int PlanarOwnershipFace(const viskores::Vec<T, 3>& location,
+                                      const viskores::Vec<T, 3>& direction,
+                                      viskores::Id cell,
+                                      const Vertices& vertices,
+                                      const MeshConnectivity& mesh)
+{
+  namespace wedge = viskores::rendering::internal::wedge;
+  namespace pyramid = viskores::rendering::internal::pyramid;
+  const bool isPyramid = mesh.GetCellShape(cell) == viskores::CELL_SHAPE_PYRAMID;
+  const int verticesPerCell = isPyramid ? 5 : 6;
+  viskores::Id indices[8];
+  mesh.GetCellIndices(indices, cell);
+  viskores::Vec3f_64 points[6], center(0.);
+  for (int v = 0; v < verticesPerCell; ++v)
+  {
+    points[v] = viskores::Vec3f_64(vertices.Get(indices[v]));
+    center += (points[v] - viskores::Vec3f_64(vertices.Get(indices[0]))) / double(verticesPerCell);
+  }
+  for (int face = 0; face < 5; ++face)
+  {
+    int order[4];
+    const int count = isPyramid ? pyramid::FaceSize(face) : wedge::FaceSize(face);
+    for (int v = 0; v < count; ++v)
+      order[v] = isPyramid ? pyramid::FaceCorner(face, v) : wedge::FaceCorner(face, v);
+    for (int a = 0; a < count; ++a)
+      for (int b = a + 1; b < count; ++b)
+        if (hex::Less(points[order[b]], points[order[a]]))
+        {
+          const int swap = order[a];
+          order[a] = order[b];
+          order[b] = swap;
+        }
+    const auto anchor = points[order[0]];
+    const auto normal = viskores::Cross(points[order[1]] - anchor, points[order[2]] - anchor);
+    const double inward = viskores::Dot(normal, center - (anchor - points[0]));
+    double side = OwnershipDot(normal, viskores::Vec3f_64(location) - anchor);
+    if (side == 0.)
+      side = OwnershipDot(normal, viskores::Vec3f_64(direction));
+    for (int axis = 0; side == 0. && axis < 3; ++axis)
+      side = normal[axis];
+    if ((side > 0.) != (inward > 0.))
+      return face;
+  }
+  return -1;
+}
+
+template <typename T, typename Vertices>
+VISKORES_EXEC int VolumeOwnershipFace(const viskores::Vec<T, 3>& location,
+                                      const viskores::Vec<T, 3>& direction,
+                                      viskores::Id cell,
+                                      viskores::Vec<T, 3>& pcoords,
+                                      const Vertices& vertices,
+                                      const MeshConnectivity& mesh)
+{
+  if (mesh.GetCellShape(cell) == viskores::CELL_SHAPE_HEXAHEDRON)
+    return HexOwnershipFace(location, direction, cell, vertices, mesh);
+  if (mesh.GetCellShape(cell) == viskores::CELL_SHAPE_WEDGE ||
+      mesh.GetCellShape(cell) == viskores::CELL_SHAPE_PYRAMID)
+    return PlanarOwnershipFace(location, direction, cell, vertices, mesh);
+  return TetraOwnershipFace(location, direction, cell, pcoords, vertices, mesh);
+}
+
+template <typename T, typename Vertices>
+VISKORES_EXEC bool ExactVolumeCell(const viskores::Vec<T, 3>& location,
+                                  viskores::Id& cell,
+                                  viskores::Vec<T, 3>& pcoords,
+                                  const Vertices& vertices,
+                                  const MeshConnectivity& mesh,
+                                  viskores::Id cellCount,
+                                  const viskores::Vec<T, 3>& direction)
+{
+  for (viskores::Id attempt = 0; attempt < cellCount && cell >= 0; ++attempt)
+  {
+    const int face = VolumeOwnershipFace(location, direction, cell, pcoords, vertices, mesh);
+    if (face == -1)
+      return true;
+    if (face < 0)
+      break;
+    cell = mesh.GetConnectingCell(cell, face);
+  }
+  // A partition may own disconnected fans around a shared edge or vertex.
+  // If the adjacency walk exits the local partition, its true owner can still
+  // be another local cell. This boundary-only fallback avoids a rank-ID tie.
+  for (viskores::Id candidate = 0; candidate < cellCount; ++candidate)
+    if (VolumeOwnershipFace(location, direction, candidate, pcoords, vertices, mesh) == -1)
+    {
+      cell = candidate;
+      return true;
+    }
+  return false;
+}
+
+struct VolumeBounds : viskores::worklet::WorkletMapField
+{
+  using ControlSignature = void(FieldIn,
+                                ExecObject,
+                                WholeArrayIn,
+                                FieldOut,
+                                FieldOut,
+                                FieldOut,
+                                FieldOut,
+                                FieldOut,
+                                FieldOut);
+  using ExecutionSignature = void(_1, _2, _3, _4, _5, _6, _7, _8, _9);
+  template <typename Portal>
+  VISKORES_EXEC void operator()(viskores::Id cell,
+                                const MeshConnectivity& mesh,
+                                const Portal& vertices,
+                                float& xmin,
+                                float& ymin,
+                                float& zmin,
+                                float& xmax,
+                                float& ymax,
+                                float& zmax) const
+  {
+    viskores::Id indices[8];
+    const int count = mesh.GetCellIndices(indices, cell);
+    viskores::Vec3f_64 low(vertices.Get(indices[0])), high = low;
+    for (int v = 1; v < count; ++v)
+      for (int c = 0; c < 3; ++c)
+      {
+        const double value = vertices.Get(indices[v])[c];
+        low[c] = viskores::Min(low[c], value);
+        high[c] = viskores::Max(high[c], value);
+      }
+    for (int c = 0; c < 3; ++c)
+    {
+      const double pad = 4. * std::numeric_limits<float>::epsilon() *
+        viskores::Max(1., viskores::Max(viskores::Abs(low[c]), viskores::Abs(high[c])));
+      low[c] -= pad;
+      high[c] += pad;
+    }
+    xmin = float(low[0]);
+    ymin = float(low[1]);
+    zmin = float(low[2]);
+    xmax = float(high[0]);
+    ymax = float(high[1]);
+    zmax = float(high[2]);
+  }
+};
+struct VolumeLeaf
+{
+  MeshConnectivity Mesh;
+  explicit VolumeLeaf(const MeshConnectivity& mesh)
+    : Mesh(mesh)
+  {
+  }
+  template <typename Points, typename Leafs, typename T>
+  VISKORES_EXEC void IntersectLeaf(viskores::Int32 node,
+                                   const viskores::Vec<T, 3>& origin,
+                                   const viskores::Vec<T, 3>& direction,
+                                   const Points& points,
+                                   viskores::Id& hit,
+                                   T& closest,
+                                   T& u,
+                                   T& v,
+                                   const Leafs& leafs,
+                                   T minimum) const
+  {
+    const auto leafCount = leafs.Get(node);
+    for (viskores::Id leaf = 1; leaf <= leafCount; ++leaf)
+    {
+      const auto cell = leafs.Get(node + leaf);
+      viskores::Id indices[8];
+      this->Mesh.GetCellIndices(indices, cell);
+      const auto shape = this->Mesh.GetCellShape(cell);
+      namespace volume = viskores::rendering::internal::volume;
+      WaterTight triangle;
+      for (int face = 0; face < volume::Faces(shape); ++face)
+      {
+        double distances[2];
+        int hits = 0;
+        if (shape == viskores::CELL_SHAPE_HEXAHEDRON)
+        {
+          hex::Patch patch;
+          for (int corner = 0; corner < 4; ++corner)
+            patch[corner] = viskores::Vec3f_64(points.Get(indices[hex::FaceCorner(face, corner)]));
+          hits = hex::Intersections(
+            patch, viskores::Vec3f_64(origin), viskores::Vec3f_64(direction), distances);
+        }
+        else
+        {
+          const int count = volume::FaceSize(shape, face);
+          for (int t = 0; t < (count == 4 ? 2 : 1); ++t)
+          {
+            viskores::Vec3f_64 p[3] = {
+              viskores::Vec3f_64(points.Get(indices[volume::FaceCorner(shape, face, 0)])),
+              viskores::Vec3f_64(points.Get(indices[volume::FaceCorner(shape, face, t ? 2 : 1)])),
+              viskores::Vec3f_64(points.Get(indices[volume::FaceCorner(shape, face, t ? 3 : 2)]))
+            };
+            for (int i = 0; i < 3; ++i)
+              for (int j = i + 1; j < 3; ++j)
+                if (hex::Less(p[j], p[i]))
+                {
+                  const auto swap = p[i];
+                  p[i] = p[j];
+                  p[j] = swap;
+                }
+            double distance = -1., uHit, vHit;
+            // Match homogeneous triangle tracing: the Float64 specialization
+            // uses compensated edge products and rejects coplanar face events.
+            triangle.IntersectTri(p[0],
+                                  p[1],
+                                  p[2],
+                                  viskores::Vec3f_64(direction),
+                                  distance,
+                                  uHit,
+                                  vHit,
+                                  viskores::Vec3f_64(origin));
+            if (distance != -1.)
+              distances[hits++] = distance;
+          }
+        }
+        for (int root = 0; root < hits; ++root)
+          if (distances[root] > double(minimum) && distances[root] < double(closest))
+          {
+            closest = T(distances[root]);
+            hit = cell;
+            u = v = T(0);
+          }
+      }
+    }
+  }
+};
+struct VolumeLeafWrapper : viskores::cont::ExecutionObjectBase
+{
+  const MeshConnectivityContainer* Mesh;
+  explicit VolumeLeafWrapper(const MeshConnectivityContainer* mesh)
+    : Mesh(mesh)
+  {
+  }
+  template <typename Device>
+  VolumeLeaf PrepareForExecution(Device device, viskores::cont::Token& token) const
+  {
+    return VolumeLeaf(this->Mesh->PrepareForExecution(device, token));
+  }
+};
+template <typename T>
+void IntersectVolumeRays(Ray<T>& rays,
+                         LinearBVH& bvh,
+                         const MeshConnectivityContainer* mesh,
+                         const viskores::cont::CoordinateSystem& coords)
+{
+  viskores::cont::Invoker invoke;
+  invoke(BVHTraverser::Intersector{},
+         rays.Dir,
+         rays.Origin,
+         rays.Distance,
+         rays.MinDistance,
+         rays.MaxDistance,
+         rays.U,
+         rays.V,
+         rays.HitIdx,
+         coords,
+         VolumeLeafWrapper(mesh),
+         bvh.FlatBVH,
+         bvh.Leafs);
+  RayOperations::UpdateRayStatus(rays);
+}
+
+// Include internal wedge faces as interval events. The legacy mesh builder
+// exposes external triangles only, which cannot bound per-cell sampling.
+struct WedgeTriangles : viskores::worklet::WorkletMapField
+{
+  using ControlSignature = void(FieldIn, ExecObject, FieldOut);
+  using ExecutionSignature = void(_1, _2, _3);
+  VISKORES_EXEC void operator()(viskores::Id cell,
+                                const MeshConnectivity& mesh,
+                                viskores::Vec<viskores::Id4, 8>& triangles) const
+  {
+    namespace wedge = viskores::rendering::internal::wedge;
+    viskores::Id indices[8];
+    mesh.GetCellIndices(indices, cell);
+    int out = 0;
+    for (int face = 0; face < 5; ++face)
+    {
+      const auto a = indices[wedge::FaceCorner(face, 0)];
+      const auto b = indices[wedge::FaceCorner(face, 1)];
+      const auto c = indices[wedge::FaceCorner(face, 2)];
+      triangles[out++] = { cell, a, b, c };
+      if (wedge::FaceSize(face) == 4)
+        triangles[out++] = { cell, a, c, indices[wedge::FaceCorner(face, 3)] };
+    }
+  }
+};
+
+// Four triangular sides plus two triangles for the planar quad base.
+struct PyramidTriangles : viskores::worklet::WorkletMapField
+{
+  using ControlSignature = void(FieldIn, ExecObject, FieldOut);
+  using ExecutionSignature = void(_1, _2, _3);
+  VISKORES_EXEC void operator()(viskores::Id cell,
+                                const MeshConnectivity& mesh,
+                                viskores::Vec<viskores::Id4, 6>& triangles) const
+  {
+    namespace pyramid = viskores::rendering::internal::pyramid;
+    viskores::Id indices[8];
+    mesh.GetCellIndices(indices, cell);
+    for (int face = 0; face < 5; ++face)
+      triangles[face] = { cell,
+                          indices[pyramid::FaceCorner(face, 0)],
+                          indices[pyramid::FaceCorner(face, 1)],
+                          indices[pyramid::FaceCorner(face, 2)] };
+    triangles[5] = { cell, indices[3], indices[1], indices[0] };
+  }
+};
+
+struct SeedInside : viskores::worklet::WorkletMapField
+{
+  viskores::Id Cells;
+  explicit SeedInside(viskores::Id cells)
+    : Cells(cells)
+  {
+  }
+  using ControlSignature = void(FieldIn,
+                                FieldIn,
+                                FieldIn,
+                                FieldIn,
+                                FieldInOut,
+                                FieldInOut,
+                                FieldInOut,
+                                ExecObject,
+                                WholeArrayIn,
+                                ExecObject);
+  using ExecutionSignature = void(_1, _2, _3, _4, _5, _6, _7, _8, _9, _10);
+  template <typename T, typename Locator, typename Vertices>
+  VISKORES_EXEC void operator()(const viskores::Vec<T, 3>& origin,
+                                const viskores::Vec<T, 3>& dir,
+                                T nearDistance,
+                                T farDistance,
+                                T& distance,
+                                viskores::Id& cell,
+                                viskores::UInt8& status,
+                                const Locator& locator,
+                                const Vertices& vertices,
+                                const MeshConnectivity& mesh) const
+  {
+    if (!(nearDistance < farDistance))
+      return;
+    viskores::Id inside = -1;
+    viskores::Vec3f pcoords;
+    locator.FindCell(origin + dir * nearDistance, inside, pcoords);
+    viskores::Vec<T, 3> exactPcoords;
+    if (ExactVolumeCell(
+          origin + dir * nearDistance, inside, exactPcoords, vertices, mesh, Cells, dir))
+    {
+      cell = inside;
+      distance = nearDistance;
+      status = RAY_ACTIVE;
+    }
+  }
+};
+
+struct AdvanceInterval : viskores::worklet::WorkletMapField
+{
+  using ControlSignature = void(FieldIn, FieldInOut);
+  using ExecutionSignature = void(_1, _2);
+  template <typename T>
+  VISKORES_EXEC void operator()(T entry, T& minimum) const
+  {
+    minimum = entry + viskores::Max(T(1), viskores::Abs(entry)) * std::numeric_limits<T>::epsilon();
+  }
+};
+
+struct CanonicalTriangle : viskores::worklet::WorkletMapField
+{
+  using ControlSignature = void(FieldIn, WholeArrayIn, FieldOut);
+  using ExecutionSignature = void(_1, _2, _3);
+  template <typename Portal>
+  VISKORES_EXEC void operator()(const viskores::Id4& input,
+                                const Portal& vertices,
+                                viskores::Id4& output) const
+  {
+    output = input;
+    for (int a = 1; a < 4; ++a)
+      for (int b = a + 1; b < 4; ++b)
+      {
+        const auto p = vertices.Get(output[a]), q = vertices.Get(output[b]);
+        bool less = false;
+        for (int c = 0; c < 3; ++c)
+          if (q[c] != p[c])
+          {
+            less = q[c] < p[c];
+            break;
+          }
+        if (less)
+        {
+          const auto swap = output[a];
+          output[a] = output[b];
+          output[b] = swap;
+        }
+      }
+  }
+};
+
+struct SampleAlignedInterval : viskores::worklet::WorkletMapField
+{
+  float Step, MinScalar, InvDelta;
+  bool Points;
+  viskores::Id Cells;
+  SampleAlignedInterval(float step, const viskores::Range& range, bool points, viskores::Id cells)
+    : Step(step)
+    , MinScalar(static_cast<float>(range.Min))
+    , InvDelta(range.Length() == 0. ? 1.f : static_cast<float>(1. / range.Length()))
+    , Points(points)
+    , Cells(cells)
+  {
+  }
+  using ControlSignature = void(FieldIn,
+                                FieldIn,
+                                FieldInOut,
+                                FieldIn,
+                                FieldIn,
+                                FieldInOut,
+                                WholeArrayIn,
+                                WholeArrayIn,
+                                WholeArrayIn,
+                                ExecObject,
+                                ExecObject,
+                                WholeArrayIn,
+                                WholeArrayInOut);
+  using ExecutionSignature =
+    void(_1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, WorkIndex);
+  template <typename T,
+            typename Vertices,
+            typename Scalars,
+            typename Ghosts,
+            typename Locator,
+            typename Colors,
+            typename Buffer>
+  VISKORES_EXEC void operator()(const viskores::Vec<T, 3>& origin,
+                                const viskores::Vec<T, 3>& direction,
+                                T& entry,
+                                T exit,
+                                T limit,
+                                viskores::UInt8& status,
+                                const Vertices& vertices,
+                                const Scalars& scalars,
+                                const Ghosts& ghosts,
+                                const MeshConnectivity& mesh,
+                                const Locator& locator,
+                                const Colors& colors,
+                                const Buffer& buffer,
+                                viskores::Id ray) const
+  {
+    viskores::Vec4f_32 color(0.f);
+    // A cell-face interval has one owner, including rays lying exactly in a
+    // shared face/edge. Classify a midpoint so empty gaps never become segments.
+    const auto midpoint = origin + (entry + (exit - entry) * T(.5)) * direction;
+    viskores::Id cell = -1;
+    viskores::Vec3f approximate;
+    locator.FindCell(midpoint, cell, approximate);
+    viskores::Vec<T, 3> exactPcoords;
+    const bool owned =
+      ExactVolumeCell(midpoint, cell, exactPcoords, vertices, mesh, Cells, direction) &&
+      ghosts.Get(cell) == 0;
+    // Empty gaps extend as far as the camera limit and contain no samples.
+    // Do not reject their unused lattice indices as unrepresentable.
+    T begin = owned ? viskores::rendering::internal::volume::LatticeIndex(entry, T(Step)) : T(0);
+    T end = owned ? viskores::rendering::internal::volume::LatticeIndex(exit, T(Step)) : T(0);
+    if (!viskores::IsFinite(end) || end >= T(16777216) || !viskores::IsFinite(begin))
+    {
+      this->RaiseError("Sample spacing is too small for the ray interval");
+      return;
+    }
+    if (!owned)
+      entry = viskores::Infinity<T>();
+    viskores::Id connectivity[8];
+    if (owned)
+      mesh.GetCellIndices(connectivity, cell);
+    for (T index = begin; owned && index < end; index += T(1))
+    {
+      const auto location = origin + (index * T(Step)) * direction;
+      float value;
+      if (this->Points && mesh.GetCellShape(cell) == viskores::CELL_SHAPE_HEXAHEDRON)
+      {
+        viskores::Vec<viskores::Vec<T, 3>, 8> positions;
+        viskores::Vec<T, 8> relative;
+        const T base = static_cast<T>(scalars.Get(connectivity[0]));
+        for (int v = 0; v < 8; ++v)
+        {
+          positions[v] = viskores::Vec<T, 3>(vertices.Get(connectivity[v]));
+          relative[v] = static_cast<T>(scalars.Get(connectivity[v])) - base;
+        }
+        if (!HexCoordinates(positions, location, exactPcoords))
+        {
+          this->RaiseError("Hexahedral trilinear coordinate inversion failed");
+          return;
+        }
+        T interpolated;
+        viskores::exec::CellInterpolate(
+          relative, exactPcoords, viskores::CellShapeTagHexahedron{}, interpolated);
+        value = static_cast<float>(base + interpolated);
+      }
+      else if (this->Points && mesh.GetCellShape(cell) == viskores::CELL_SHAPE_WEDGE)
+      {
+        viskores::Vec<viskores::Vec<T, 3>, 6> positions;
+        viskores::Vec<T, 6> relative;
+        const T base = static_cast<T>(scalars.Get(connectivity[0]));
+        for (int v = 0; v < 6; ++v)
+        {
+          positions[v] = viskores::Vec<T, 3>(vertices.Get(connectivity[v]));
+          relative[v] = static_cast<T>(scalars.Get(connectivity[v])) - base;
+        }
+        if (!viskores::rendering::internal::wedge::Coordinates(positions, location, exactPcoords))
+        {
+          this->RaiseError("Wedge coordinate inversion failed");
+          return;
+        }
+        T interpolated;
+        viskores::exec::CellInterpolate(
+          relative, exactPcoords, viskores::CellShapeTagWedge{}, interpolated);
+        value = static_cast<float>(base + interpolated);
+      }
+      else if (this->Points && mesh.GetCellShape(cell) == viskores::CELL_SHAPE_PYRAMID)
+      {
+        viskores::Vec<viskores::Vec<T, 3>, 5> positions;
+        const T apex = static_cast<T>(scalars.Get(connectivity[4]));
+        viskores::Vec<T, 4> relative;
+        for (int v = 0; v < 5; ++v)
+          positions[v] = viskores::Vec<T, 3>(vertices.Get(connectivity[v]));
+        for (int v = 0; v < 4; ++v)
+          relative[v] = static_cast<T>(scalars.Get(connectivity[v])) - apex;
+        T baseFraction = viskores::Infinity<T>();
+        const bool inverted = viskores::rendering::internal::pyramid::Coordinates(
+          positions, location, exactPcoords, baseFraction);
+        // The shared lattice rule can round an entry back onto a sample plane.
+        // A slightly off-axis perspective ray then samples on/above the apex
+        // plane away from the apex, where no finite inverse exists. Use the
+        // continuous apex value only for that rounded-back entering sample.
+        if (index == begin && index * T(Step) < entry && baseFraction <= T(0))
+          value = static_cast<float>(apex);
+        else
+        {
+          if (!inverted)
+          {
+            this->RaiseError("Pyramid base coordinate inversion failed");
+            return;
+          }
+          // Retain the base fraction independently near the apex, preserving
+          // native field variation and exactly constant fields.
+          T interpolated;
+          viskores::exec::CellInterpolate(
+            relative, exactPcoords, viskores::CellShapeTagQuad{}, interpolated);
+          value = static_cast<float>(apex + baseFraction * interpolated);
+        }
+      }
+      else if (Points)
+      {
+        const viskores::Vec<viskores::Vec<T, 3>, 4> positions(
+          viskores::Vec<T, 3>(vertices.Get(connectivity[0])),
+          viskores::Vec<T, 3>(vertices.Get(connectivity[1])),
+          viskores::Vec<T, 3>(vertices.Get(connectivity[2])),
+          viskores::Vec<T, 3>(vertices.Get(connectivity[3])));
+        if (viskores::exec::WorldCoordinatesToParametricCoordinates(
+              positions, location, viskores::CellShapeTagTetra{}, exactPcoords) !=
+            viskores::ErrorCode::Success)
+          continue;
+        const viskores::Vec<float, 4> values(static_cast<float>(scalars.Get(connectivity[0])),
+                                             static_cast<float>(scalars.Get(connectivity[1])),
+                                             static_cast<float>(scalars.Get(connectivity[2])),
+                                             static_cast<float>(scalars.Get(connectivity[3])));
+        // Relative interpolation preserves a constant field exactly. A weighted
+        // sum can round just below a transfer-function knot and change its bin.
+        const viskores::Vec<T, 3> delta(
+          T(values[1]) - T(values[0]), T(values[2]) - T(values[0]), T(values[3]) - T(values[0]));
+        value = static_cast<float>(T(values[0]) + viskores::Dot(exactPcoords, delta));
+      }
+      else
+        value = static_cast<float>(scalars.Get(cell));
+      const auto last = colors.GetNumberOfValues() - 1;
+      const auto at =
+        viskores::Min(last,
+                      viskores::Max(viskores::Id(0),
+                                    static_cast<viskores::Id>((value - MinScalar) * InvDelta *
+                                                              static_cast<float>(last))));
+      const auto sample = colors.Get(at);
+      const float alpha = sample[3] * (1.f - color[3]);
+      for (int c = 0; c < 3; ++c)
+        color[c] += sample[c] * alpha;
+      color[3] += alpha;
+      if (color[3] >= 1.f)
+        break;
+    }
+    for (int c = 0; c < 4; ++c)
+      buffer.Set(4 * ray + c, static_cast<T>(color[c]));
+    status = exit >= limit || color[3] >= 1.f ? RAY_TERMINATED : RAY_ACTIVE;
+  }
+};
 
 class AdjustSample : public viskores::worklet::WorkletMapField
 {
@@ -190,6 +964,118 @@ viskores::Id ConnectivityTracer::GetNumberOfMeshCells() const
   return this->CellSet.GetNumberOfCells();
 }
 
+void ConnectivityTracer::SetUseRayAlignedSampling(bool enabled)
+{
+  this->UseRayAlignedSampling = enabled;
+}
+
+template <typename T>
+std::vector<PartialComposite<T>> ConnectivityTracer::AlignedPartialTrace(Ray<T>& rays)
+{
+  this->ValidateRayBuffers(rays);
+  this->Init();
+  RayOperations::ResetStatus(rays, RAY_EXITED_MESH);
+  viskores::cont::Invoker invoke;
+  std::vector<PartialComposite<T>> partials;
+  // Keep INTERNAL faces too: every consecutive face event bounds one cell
+  // interval. This allows boundary ownership to change along a partition edge.
+  const bool cellFaces = this->CellSet.GetCellShape(0) == viskores::CELL_SHAPE_HEXAHEDRON ||
+    this->CellSet.CanConvert<viskores::cont::CellSetExplicit<>>();
+  TriangleIntersector faces;
+  LinearBVH hexBVH;
+  if (cellFaces)
+  {
+    AABBs bounds;
+    invoke(detail::VolumeBounds{},
+           viskores::cont::ArrayHandleIndex(this->GetNumberOfMeshCells()),
+           this->MeshContainer,
+           this->Coords,
+           bounds.xmins,
+           bounds.ymins,
+           bounds.zmins,
+           bounds.xmaxs,
+           bounds.ymaxs,
+           bounds.zmaxs);
+    hexBVH.SetData(bounds);
+    hexBVH.Construct();
+    detail::IntersectVolumeRays(rays, hexBVH, this->MeshContainer, this->Coords);
+  }
+  else
+  {
+    viskores::cont::ArrayHandle<viskores::Id4> input = this->AlignedTriangles, triangles;
+    if (this->CellSet.GetCellShape(0) == viskores::CELL_SHAPE_WEDGE)
+    {
+      input.Allocate(8 * this->GetNumberOfMeshCells());
+      auto groups = viskores::cont::make_ArrayHandleGroupVec<8>(input);
+      invoke(detail::WedgeTriangles{},
+             viskores::cont::ArrayHandleIndex(this->GetNumberOfMeshCells()),
+             this->MeshContainer,
+             groups);
+    }
+    else if (this->CellSet.GetCellShape(0) == viskores::CELL_SHAPE_PYRAMID)
+    {
+      input.Allocate(6 * this->GetNumberOfMeshCells());
+      auto groups = viskores::cont::make_ArrayHandleGroupVec<6>(input);
+      invoke(detail::PyramidTriangles{},
+             viskores::cont::ArrayHandleIndex(this->GetNumberOfMeshCells()),
+             this->MeshContainer,
+             groups);
+    }
+    invoke(detail::CanonicalTriangle{}, input, this->Coords, triangles);
+    faces.SetUseWaterTight(true);
+    faces.SetData(this->Coords, triangles);
+    faces.IntersectRays(rays, true);
+  }
+  invoke(detail::SeedInside(this->GetNumberOfMeshCells()),
+         rays.Origin,
+         rays.Dir,
+         rays.MinDistance,
+         rays.MaxDistance,
+         rays.Distance,
+         rays.HitIdx,
+         rays.Status,
+         &this->Locator,
+         this->Coords,
+         this->MeshContainer);
+  RayOperations::CompactActiveRays(rays);
+  while (rays.NumRays)
+  {
+    if (partials.size() > 12 * static_cast<std::size_t>(this->GetNumberOfMeshCells()) + 4)
+      throw viskores::cont::ErrorBadValue("Aligned interval traversal failed to make progress");
+    PartialComposite<T> partial;
+    viskores::cont::ArrayCopy(rays.Distance, partial.EntryDistances);
+    invoke(detail::AdvanceInterval{}, partial.EntryDistances, rays.MinDistance);
+    if (cellFaces)
+      detail::IntersectVolumeRays(rays, hexBVH, this->MeshContainer, this->Coords);
+    else
+      faces.IntersectRays(rays, true);
+    viskores::cont::ArrayCopy(rays.Distance, partial.Distances);
+    invoke(detail::SampleAlignedInterval(this->SampleDistance,
+                                         this->ScalarBounds,
+                                         this->FieldAssocPoints,
+                                         this->GetNumberOfMeshCells()),
+           rays.Origin,
+           rays.Dir,
+           partial.EntryDistances,
+           partial.Distances,
+           rays.MaxDistance,
+           rays.Status,
+           this->Coords,
+           GetScalarFieldArray(this->ScalarField),
+           this->GhostField.GetData().ExtractComponent<viskores::UInt8>(0),
+           this->MeshContainer,
+           &this->Locator,
+           this->ColorMap,
+           rays.Buffers.at(0).Buffer);
+    partial.Buffer = rays.Buffers.at(0).Copy();
+    viskores::cont::ArrayCopy(rays.PixelIdx, partial.PixelIds);
+    partials.push_back(partial);
+    // Distance remains the geometric event even when the partial was unowned.
+    RayOperations::CompactActiveRays(rays);
+  }
+  return partials;
+}
+
 void ConnectivityTracer::SetColorMap(
   const viskores::cont::ArrayHandle<viskores::Vec4f_32>& colorMap)
 {
@@ -231,6 +1117,7 @@ void ConnectivityTracer::SetVolumeData(const viskores::cont::Field& scalarField,
   }
   MeshConnectivityBuilder builder;
   this->MeshContainer = builder.BuildConnectivity(cellSet, coords);
+  this->AlignedTriangles = builder.GetTriangles();
 
   this->Locator.SetCellSet(this->CellSet);
   this->Locator.SetCoordinates(this->Coords);
@@ -1445,6 +2332,9 @@ void ConnectivityTracer::FullTrace(Ray<FloatType>& rays)
 template <typename FloatType>
 std::vector<PartialComposite<FloatType>> ConnectivityTracer::PartialTrace(Ray<FloatType>& rays)
 {
+
+  if (this->UseRayAlignedSampling && this->Integrator == Volume)
+    return this->AlignedPartialTrace(rays);
 
   // Keep partial tracing under the same input-buffer contract as full tracing.
   this->ValidateRayBuffers(rays);

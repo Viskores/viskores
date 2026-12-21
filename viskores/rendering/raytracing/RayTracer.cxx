@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <viskores/cont/ArrayHandleUniformPointCoordinates.h>
 #include <viskores/cont/ColorTable.h>
+#include <viskores/cont/Invoker.h>
 #include <viskores/cont/Timer.h>
 
 #include <viskores/rendering/raytracing/Camera.h>
@@ -213,6 +214,39 @@ public:
 
 } // namespace detail
 
+namespace
+{
+struct TransformShading : viskores::worklet::WorkletMapField
+{
+  viskores::Matrix<viskores::Float32, 4, 4> Transform, NormalTransform;
+  VISKORES_CONT explicit TransformShading(
+    const viskores::Matrix<viskores::Float32, 4, 4>& transform)
+    : Transform(transform)
+  {
+    bool valid;
+    this->NormalTransform = viskores::MatrixTranspose(viskores::MatrixInverse(transform, valid));
+    if (!valid)
+      throw viskores::cont::ErrorBadValue("Shading transform must be invertible");
+  }
+  using ControlSignature = void(FieldIn, FieldInOut, FieldInOut);
+  using ExecutionSignature = void(_1, _2, _3);
+  template <typename T>
+  VISKORES_EXEC void operator()(viskores::Id hit,
+                                viskores::Vec<T, 3>& point,
+                                viskores::Vec<T, 3>& normal) const
+  {
+    if (hit < 0)
+      return;
+    const auto p = viskores::MatrixMultiply(this->Transform,
+                                            viskores::Vec4f_32(point[0], point[1], point[2], 1.f));
+    const auto n = viskores::MatrixMultiply(
+      this->NormalTransform, viskores::Vec4f_32(normal[0], normal[1], normal[2], 0.f));
+    point = viskores::Vec<T, 3>(p[0], p[1], p[2]);
+    normal = viskores::Normal(viskores::Vec<T, 3>(n[0], n[1], n[2]));
+  }
+};
+}
+
 RayTracer::RayTracer()
   : NumberOfShapes(0)
   , ColorMapSize(0)
@@ -295,6 +329,13 @@ void RayTracer::Render(Ray<viskores::Float32>& rays, const viskores::Vec3f_32& l
   this->RenderOnDevice(rays, lightPosition);
 }
 
+void RayTracer::Render(Ray<viskores::Float32>& rays,
+                       const viskores::Vec3f_32& lightPosition,
+                       const viskores::Matrix<viskores::Float32, 4, 4>& transform)
+{
+  this->RenderOnDevice(rays, lightPosition, &transform);
+}
+
 void RayTracer::Render(Ray<viskores::Float64>& rays)
 {
   this->Render(rays, this->camera.GetPosition());
@@ -323,7 +364,9 @@ void RayTracer::Clear()
 }
 
 template <typename Precision>
-void RayTracer::RenderOnDevice(Ray<Precision>& rays, const viskores::Vec3f_32& lightPosition)
+void RayTracer::RenderOnDevice(Ray<Precision>& rays,
+                               const viskores::Vec3f_32& lightPosition,
+                               const viskores::Matrix<viskores::Float32, 4, 4>* shadingTransform)
 {
   using Timer = viskores::cont::Timer;
 
@@ -363,6 +406,11 @@ void RayTracer::RenderOnDevice(Ray<Precision>& rays, const viskores::Vec3f_32& l
 
       timer.Start();
       this->Intersectors[i]->IntersectionData(rays, this->TextureField, this->TextureRanges);
+      if (shadingTransform)
+      {
+        viskores::cont::Invoker invoke;
+        invoke(TransformShading(*shadingTransform), rays.HitIdx, rays.Intersection, rays.Normal);
+      }
       time = timer.GetElapsedTime();
       logger->AddLogData("intersection_data", time);
       timer.Start();

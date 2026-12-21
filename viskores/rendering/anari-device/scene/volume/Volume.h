@@ -21,6 +21,8 @@
 namespace viskores_device
 {
 
+struct Instance;
+
 struct Volume : public Object
 {
   Volume(ViskoresDeviceGlobalState* d);
@@ -31,14 +33,33 @@ struct Volume : public Object
   void finalize() override;
 
   virtual void render(viskores::rendering::Canvas& canvas,
-                      const viskores::rendering::Camera& camera) const = 0;
+                      const viskores::rendering::Camera& camera,
+                      const Instance* instance = nullptr) const = 0;
 
   uint32_t id() const;
+  bool amrEnabled() const
+  {
+    return this->m_amrEnabled;
+  }
+  bool amrValid() const
+  {
+    return this->m_amrValid;
+  }
+  uint32_t amrGroup() const
+  {
+    return this->m_amrGroup;
+  }
+  uint32_t amrLevel() const
+  {
+    return this->m_amrLevel;
+  }
 
   virtual viskores::Bounds bounds() const = 0;
 
 private:
   uint32_t m_id{ ~0u };
+  bool m_amrEnabled{ false }, m_amrValid{ true };
+  uint32_t m_amrGroup{ 0 }, m_amrLevel{ 0 };
 };
 
 // Inlined definitions ////////////////////////////////////////////////////////

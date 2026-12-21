@@ -34,6 +34,10 @@ public:
   bool PopulateField2{ false };
   bool PopulateField3{ false };
   bool PopulateField4{ false };
+  bool Field1IsCell{ false };
+  bool Field2IsCell{ false };
+  bool Field3IsCell{ false };
+  bool Field4IsCell{ false };
   viskores::Range Field1Range;
   viskores::Range Field2Range;
   viskores::Range Field3Range;
@@ -47,11 +51,19 @@ public:
                         viskores::Range field1Range,
                         viskores::Range field2Range,
                         viskores::Range field3Range,
-                        viskores::Range field4Range)
+                        viskores::Range field4Range,
+                        bool field1IsCell,
+                        bool field2IsCell,
+                        bool field3IsCell,
+                        bool field4IsCell)
     : PopulateField1(!emptyField1)
     , PopulateField2(!emptyField2)
     , PopulateField3(!emptyField3)
     , PopulateField4(!emptyField4)
+    , Field1IsCell(field1IsCell)
+    , Field2IsCell(field2IsCell)
+    , Field3IsCell(field3IsCell)
+    , Field4IsCell(field4IsCell)
     , Field1Range(field1Range)
     , Field2Range(field2Range)
     , Field3Range(field3Range)
@@ -96,29 +108,42 @@ public:
     const auto i0 = indices[1];
     const auto i1 = indices[2];
     const auto i2 = indices[3];
+    const auto cellId = indices[0];
     if (this->PopulateField1)
     {
-      outF1.Set(3 * idx + 0, static_cast<viskores::Float32>(field1.Get(i0)));
-      outF1.Set(3 * idx + 1, static_cast<viskores::Float32>(field1.Get(i1)));
-      outF1.Set(3 * idx + 2, static_cast<viskores::Float32>(field1.Get(i2)));
+      const auto f0 = field1.Get(this->Field1IsCell ? cellId : i0);
+      const auto f1 = field1.Get(this->Field1IsCell ? cellId : i1);
+      const auto f2 = field1.Get(this->Field1IsCell ? cellId : i2);
+      outF1.Set(3 * idx + 0, static_cast<viskores::Float32>(f0));
+      outF1.Set(3 * idx + 1, static_cast<viskores::Float32>(f1));
+      outF1.Set(3 * idx + 2, static_cast<viskores::Float32>(f2));
     }
     if (this->PopulateField2)
     {
-      outF2.Set(3 * idx + 0, static_cast<viskores::Float32>(field2.Get(i0)));
-      outF2.Set(3 * idx + 1, static_cast<viskores::Float32>(field2.Get(i1)));
-      outF2.Set(3 * idx + 2, static_cast<viskores::Float32>(field2.Get(i2)));
+      const auto f0 = field2.Get(this->Field2IsCell ? cellId : i0);
+      const auto f1 = field2.Get(this->Field2IsCell ? cellId : i1);
+      const auto f2 = field2.Get(this->Field2IsCell ? cellId : i2);
+      outF2.Set(3 * idx + 0, static_cast<viskores::Float32>(f0));
+      outF2.Set(3 * idx + 1, static_cast<viskores::Float32>(f1));
+      outF2.Set(3 * idx + 2, static_cast<viskores::Float32>(f2));
     }
     if (this->PopulateField3)
     {
-      outF3.Set(3 * idx + 0, static_cast<viskores::Float32>(field3.Get(i0)));
-      outF3.Set(3 * idx + 1, static_cast<viskores::Float32>(field3.Get(i1)));
-      outF3.Set(3 * idx + 2, static_cast<viskores::Float32>(field3.Get(i2)));
+      const auto f0 = field3.Get(this->Field3IsCell ? cellId : i0);
+      const auto f1 = field3.Get(this->Field3IsCell ? cellId : i1);
+      const auto f2 = field3.Get(this->Field3IsCell ? cellId : i2);
+      outF3.Set(3 * idx + 0, static_cast<viskores::Float32>(f0));
+      outF3.Set(3 * idx + 1, static_cast<viskores::Float32>(f1));
+      outF3.Set(3 * idx + 2, static_cast<viskores::Float32>(f2));
     }
     if (this->PopulateField4)
     {
-      outF4.Set(3 * idx + 0, static_cast<viskores::Float32>(field4.Get(i0)));
-      outF4.Set(3 * idx + 1, static_cast<viskores::Float32>(field4.Get(i1)));
-      outF4.Set(3 * idx + 2, static_cast<viskores::Float32>(field4.Get(i2)));
+      const auto f0 = field4.Get(this->Field4IsCell ? cellId : i0);
+      const auto f1 = field4.Get(this->Field4IsCell ? cellId : i1);
+      const auto f2 = field4.Get(this->Field4IsCell ? cellId : i2);
+      outF4.Set(3 * idx + 0, static_cast<viskores::Float32>(f0));
+      outF4.Set(3 * idx + 1, static_cast<viskores::Float32>(f1));
+      outF4.Set(3 * idx + 2, static_cast<viskores::Float32>(f2));
     }
   }
 };
@@ -239,7 +264,11 @@ static TriangleFieldArrays UnpackFields(viskores::cont::ArrayHandle<viskores::Id
                                       field1Range,
                                       field2Range,
                                       field3Range,
-                                      field4Range);
+                                      field4Range,
+                                      !emptyField1 && fields[0].IsCellField(),
+                                      !emptyField2 && fields[1].IsCellField(),
+                                      !emptyField3 && fields[2].IsCellField(),
+                                      !emptyField4 && fields[3].IsCellField());
   viskores::worklet::DispatcherMapField<ExtractTriangleFields>(fieldsWorklet)
     .Invoke(tris,
             floatField1,

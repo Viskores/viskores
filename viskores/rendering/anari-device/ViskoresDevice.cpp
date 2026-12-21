@@ -20,6 +20,8 @@
 #include "anari_library_viskores_queries.h"
 
 #include <algorithm>
+#include <string_view>
+#include <vector>
 #include <viskores/Version.h>
 
 namespace viskores_device
@@ -207,6 +209,22 @@ ANARIWorld ViskoresDevice::newWorld()
 
 const char** ViskoresDevice::getObjectSubtypes(ANARIDataType objectType)
 {
+  // SDK query generators use subtype names as C++ identifiers without escaping
+  // dots. Keep the identifier-safe metadata spelling private to these queries.
+  if (objectType == ANARI_SPATIAL_FIELD)
+  {
+    static std::vector<const char*> fields = []
+    {
+      std::vector<const char*> names;
+      for (auto p = viskores_device::query_object_types(ANARI_SPATIAL_FIELD); *p; ++p)
+        names.push_back(std::string_view(*p) == "viskores_structuredRectilinear"
+                          ? "viskores.structuredRectilinear"
+                          : *p);
+      names.push_back(nullptr);
+      return names;
+    }();
+    return fields.data();
+  }
   return viskores_device::query_object_types(objectType);
 }
 
@@ -215,6 +233,9 @@ const void* ViskoresDevice::getObjectInfo(ANARIDataType objectType,
                                           const char* infoName,
                                           ANARIDataType infoType)
 {
+  if (objectType == ANARI_SPATIAL_FIELD && objectSubtype &&
+      std::string_view(objectSubtype) == "viskores.structuredRectilinear")
+    objectSubtype = "viskores_structuredRectilinear";
   return viskores_device::query_object_info(objectType, objectSubtype, infoName, infoType);
 }
 
@@ -225,6 +246,9 @@ const void* ViskoresDevice::getParameterInfo(ANARIDataType objectType,
                                              const char* infoName,
                                              ANARIDataType infoType)
 {
+  if (objectType == ANARI_SPATIAL_FIELD && objectSubtype &&
+      std::string_view(objectSubtype) == "viskores.structuredRectilinear")
+    objectSubtype = "viskores_structuredRectilinear";
   return viskores_device::query_param_info(
     objectType, objectSubtype, parameterName, parameterType, infoName, infoType);
 }
@@ -303,6 +327,15 @@ int ViskoresDevice::deviceGetProperty(const char* name,
   else if (prop == "viskores" && type == ANARI_BOOL)
   {
     helium::writeToVoidP(mem, true);
+    return 1;
+  }
+  else if (prop == "viskores.mpi" && type == ANARI_BOOL)
+  {
+#ifdef VISKORES_ENABLE_MPI
+    helium::writeToVoidP(mem, true);
+#else
+    helium::writeToVoidP(mem, false);
+#endif
     return 1;
   }
   else if ((prop == "version") && (type == ANARI_INT32))

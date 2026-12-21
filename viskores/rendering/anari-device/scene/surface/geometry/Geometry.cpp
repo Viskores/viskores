@@ -137,7 +137,8 @@ void UnknownGeometry::render(viskores::rendering::Canvas&,
                              const viskores::cont::Field&,
                              const viskores::cont::ArrayHandle<viskores::Vec4f_32>&,
                              const viskores::IdComponent2&,
-                             const viskores::cont::ArrayHandle<viskores::Range>&) const
+                             const viskores::cont::ArrayHandle<viskores::Range>&,
+                             const Instance*) const
 {
   // invalid
 }

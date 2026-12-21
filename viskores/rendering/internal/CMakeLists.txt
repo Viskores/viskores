@@ -8,6 +8,10 @@
 
 
 set(headers
+  Hexahedron.h
+  Wedge.h
+  Pyramid.h
+  VolumeCell.h
   OpenGLHeaders.h
   )
 

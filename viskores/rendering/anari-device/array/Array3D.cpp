@@ -28,8 +28,8 @@ Array3D::~Array3D()
 void Array3D::unmap()
 {
   this->helium::Array3D::unmap();
-  // Invalidate Viskores ArrayHandle
-  this->m_ViskoresArray.ReleaseResources();
+  // Discard the typed view: ReleaseResources alone still leaves IsValid true.
+  this->m_ViskoresArray = viskores::cont::UnknownArrayHandle{};
 }
 
 viskores::cont::UnknownArrayHandle Array3D::dataAsViskoresArray() const

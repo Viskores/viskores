@@ -9,6 +9,7 @@
 //=============================================================================
 
 #include "Cylinder.h"
+#include "scene/Instance.h"
 // Viskores
 #include <viskores/CellShape.h>
 #include <viskores/cont/Algorithm.h>
@@ -184,7 +185,8 @@ void Cylinder::render(viskores::rendering::Canvas& canvas,
                       const viskores::cont::Field& field,
                       const viskores::cont::ArrayHandle<viskores::Vec4f_32>& colorMap,
                       const viskores::IdComponent2& colorMapSize,
-                      const viskores::cont::ArrayHandle<viskores::Range>& fieldRanges) const
+                      const viskores::cont::ArrayHandle<viskores::Range>& fieldRanges,
+                      const Instance* instance) const
 {
   viskores::rendering::raytracing::RayTracer tracer;
 
@@ -206,16 +208,23 @@ void Cylinder::render(viskores::rendering::Canvas& canvas,
     dynamic_cast<viskores::rendering::CanvasRayTracer*>(&canvas);
   VISKORES_ASSERT(canvasRT != nullptr);
 
-  rayCamera.CreateRays(rays, shapeBounds);
+  rayCamera.CreateRays(rays, instance ? instance->transformBounds(shapeBounds) : shapeBounds);
   tracer.GetCamera() = rayCamera;
   rays.Buffers.at(0).InitConst(0.f);
   viskores::rendering::raytracing::RayOperations::MapCanvasToRays(
     rays, camera.CreateRaytracingCamera(width, height), canvasRT->GetDepthBuffer());
+  if (instance)
+    instance->toObjectSpace(rays);
 
   tracer.SetField(field, fieldRanges);
   tracer.SetColorMap(colorMap, colorMapSize);
   tracer.SetShadingOn(true);
-  tracer.Render(rays, rayCamera.GetPosition());
+  if (instance && !instance->xfmIsIdentity())
+    tracer.Render(rays, rayCamera.GetPosition(), instance->matrix());
+  else
+    tracer.Render(rays, rayCamera.GetPosition());
+  if (instance)
+    instance->toWorldSpace(rays);
 
   canvasRT->WriteToCanvas(rays, rays.Buffers.at(0).Buffer, camera);
 }

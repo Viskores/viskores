@@ -33,25 +33,21 @@ void Orthographic::finalize()
   Camera::finalize();
 }
 
-viskores::rendering::Camera Orthographic::camera(const viskores::Bounds& bounds) const
+viskores::rendering::Camera Orthographic::camera(const viskores::Bounds&) const
 {
-  // TODO: Implement orthographic projection correctly
   viskores::rendering::Camera camera;
 
-  viskores::Vec3f_64 diagonal = { bounds.X.Length(), bounds.Y.Length(), bounds.Z.Length() };
-  viskores::Float32 length = static_cast<viskores::Float32>(viskores::Magnitude(diagonal));
-
   camera.SetPosition(this->m_position);
-  camera.SetLookAt(this->m_position + (length * this->m_direction));
+  camera.SetLookAt(this->m_position + this->m_direction);
   camera.SetViewUp(this->m_up);
-  camera.SetClippingRange((this->m_near > 0) ? this->m_near : (0.001f * length),
-                          (this->m_far > 0) ? this->m_far : (100.f * length));
-#if 0
-  camera.SetViewport(this->m_imageRegion[0],
-                     this->m_imageRegion[2],
-                     this->m_imageRegion[1],
-                     this->m_imageRegion[3]);
-#endif
+  camera.SetOrthographicHeight(this->m_height);
+  camera.SetAspectRatio(this->m_aspect);
+  camera.SetClippingRange((this->m_near > 0) ? this->m_near : 0.01f,
+                          (this->m_far > 0) ? this->m_far : 1000.f);
+  camera.SetViewport(imageRegionToViewport(this->m_imageRegion[0]),
+                     imageRegionToViewport(this->m_imageRegion[2]),
+                     imageRegionToViewport(this->m_imageRegion[1]),
+                     imageRegionToViewport(this->m_imageRegion[3]));
 
   return camera;
 }

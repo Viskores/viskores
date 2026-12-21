@@ -43,10 +43,16 @@ public:
   VISKORES_CONT
   void SetSampleDistance(const viskores::Float32& distance);
 
+  /// Anchor samples at integer multiples of the spacing from each ray origin.
+  /// Intervals are half open; intended for disjoint distributed domains.
+  VISKORES_CONT
+  void SetUseRayAlignedSampling(bool enabled);
+
 protected:
   template <typename Precision, typename Device>
   VISKORES_CONT void RenderOnDevice(viskores::rendering::raytracing::Ray<Precision>& rays, Device);
 
+  bool UseRayAlignedSampling = false;
   bool IsSceneDirty = false;
   bool IsUniformDataSet = true;
   viskores::Bounds SpatialExtent;

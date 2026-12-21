@@ -434,6 +434,93 @@ public:
 
 }; // class perspective ray gen
 
+class Ortho3DRayGen : public viskores::worklet::WorkletMapField
+{
+  viskores::Int32 Width, Height, SubsetWidth, MinX, MinY;
+  viskores::Float32 Left, Right, Bottom, Top;
+  viskores::Float32 PanX, PanY;
+  viskores::Vec3f_32 Position, Forward, Horizontal, Vertical;
+
+public:
+  VISKORES_CONT
+  Ortho3DRayGen(const Camera& camera)
+    : Width(camera.GetWidth())
+    , Height(camera.GetHeight())
+    , SubsetWidth(camera.GetSubsetWidth())
+    , MinX(camera.GetSubsetMinX())
+    , MinY(camera.GetSubsetMinY())
+  {
+    const auto& frame = camera.GetCamera3D();
+    camera.GetViewport(this->Left, this->Right, this->Bottom, this->Top);
+    this->Position = frame.Position;
+    this->Forward = viskores::Normal(frame.LookAt - frame.Position);
+    const auto right = viskores::Normal(viskores::Cross(this->Forward, frame.ViewUp));
+    const auto up = viskores::Normal(viskores::Cross(right, this->Forward));
+    const auto aspect = frame.AspectRatio > 0.f
+      ? frame.AspectRatio
+      : static_cast<viskores::Float32>(this->Width) / this->Height;
+    this->Horizontal = right * (frame.OrthographicHeight * aspect / (2.f * frame.Zoom));
+    this->Vertical = up * (frame.OrthographicHeight / (2.f * frame.Zoom));
+    this->PanX = frame.XPan * frame.Zoom;
+    this->PanY = frame.YPan * frame.Zoom;
+  }
+
+  using ControlSignature = void(FieldOut, FieldOut, FieldOut);
+  using ExecutionSignature = void(WorkIndex, _1, _2, _3);
+
+  template <typename Precision>
+  VISKORES_EXEC void operator()(viskores::Id index,
+                                viskores::Vec<Precision, 3>& direction,
+                                viskores::Vec<Precision, 3>& origin,
+                                viskores::Id& pixel) const
+  {
+    const auto x = static_cast<viskores::Int32>(index) % this->SubsetWidth + this->MinX;
+    const auto y = static_cast<viskores::Int32>(index) / this->SubsetWidth + this->MinY;
+    pixel = y * this->Width + x;
+    const auto u = this->Left + (this->Right - this->Left) * x / this->Width;
+    const auto v = this->Bottom + (this->Top - this->Bottom) * y / this->Height;
+    direction = viskores::Vec<Precision, 3>(this->Forward);
+    origin = viskores::Vec<Precision, 3>(this->Position + this->Horizontal * (u - this->PanX) +
+                                         this->Vertical * (v - this->PanY));
+  }
+};
+
+class ClipCameraRays : public viskores::worklet::WorkletMapField
+{
+  viskores::Vec3f_32 Forward;
+  viskores::Float32 Near;
+  viskores::Float32 Far;
+
+public:
+  VISKORES_CONT
+  ClipCameraRays(const viskores::Vec3f_32& forward,
+                 viskores::Float32 nearPlane,
+                 viskores::Float32 farPlane)
+    : Forward(forward)
+    , Near(nearPlane)
+    , Far(farPlane)
+  {
+  }
+
+  using ControlSignature = void(FieldIn, FieldOut, FieldOut);
+  using ExecutionSignature = void(_1, _2, _3);
+
+  template <typename Precision>
+  VISKORES_EXEC void operator()(const viskores::Vec<Precision, 3>& direction,
+                                Precision& minimum,
+                                Precision& maximum) const
+  {
+    const Precision cosine = viskores::Dot(direction, viskores::Vec<Precision, 3>(this->Forward));
+    if (cosine <= Precision{ 0 })
+    {
+      minimum = maximum = Precision{ 0 };
+      return;
+    }
+    minimum = this->Near / cosine;
+    maximum = this->Far / cosine;
+  }
+};
+
 //---------------------------------------------------------------------------
 
 viskores::Matrix<viskores::Float32, 4, 4> Camera3DStruct::CreateViewMatrix() const
@@ -453,22 +540,32 @@ viskores::Matrix<viskores::Float32, 4, 4> Camera3DStruct::CreateProjectionMatrix
 
   viskores::Float32 aspectRatio =
     (aspect > 0.f) ? aspect : (viskores::Float32(width) / viskores::Float32(height));
-  viskores::Float32 fovRad = this->FieldOfView * viskores::Pi_180f();
-  fovRad = viskores::Tan(fovRad * 0.5f);
-  viskores::Float32 size = nearPlane * fovRad;
-  viskores::Float32 left = -size * aspectRatio;
-  viskores::Float32 right = size * aspectRatio;
-  viskores::Float32 bottom = -size;
-  viskores::Float32 top = size;
+  if (this->OrthographicHeight > 0.f)
+  {
+    matrix(0, 0) = 2.f / (this->OrthographicHeight * aspectRatio);
+    matrix(1, 1) = 2.f / this->OrthographicHeight;
+    matrix(2, 2) = -2.f / (farPlane - nearPlane);
+    matrix(2, 3) = -(farPlane + nearPlane) / (farPlane - nearPlane);
+  }
+  else
+  {
+    viskores::Float32 fovRad = this->FieldOfView * viskores::Pi_180f();
+    fovRad = viskores::Tan(fovRad * 0.5f);
+    viskores::Float32 size = nearPlane * fovRad;
+    viskores::Float32 left = -size * aspectRatio;
+    viskores::Float32 right = size * aspectRatio;
+    viskores::Float32 bottom = -size;
+    viskores::Float32 top = size;
 
-  matrix(0, 0) = 2.f * nearPlane / (right - left);
-  matrix(1, 1) = 2.f * nearPlane / (top - bottom);
-  matrix(0, 2) = (right + left) / (right - left);
-  matrix(1, 2) = (top + bottom) / (top - bottom);
-  matrix(2, 2) = -(farPlane + nearPlane) / (farPlane - nearPlane);
-  matrix(3, 2) = -1.f;
-  matrix(2, 3) = -(2.f * farPlane * nearPlane) / (farPlane - nearPlane);
-  matrix(3, 3) = 0.f;
+    matrix(0, 0) = 2.f * nearPlane / (right - left);
+    matrix(1, 1) = 2.f * nearPlane / (top - bottom);
+    matrix(0, 2) = (right + left) / (right - left);
+    matrix(1, 2) = (top + bottom) / (top - bottom);
+    matrix(2, 2) = -(farPlane + nearPlane) / (farPlane - nearPlane);
+    matrix(3, 2) = -1.f;
+    matrix(2, 3) = -(2.f * farPlane * nearPlane) / (farPlane - nearPlane);
+    matrix(3, 3) = 0.f;
+  }
 
   viskores::Matrix<viskores::Float32, 4, 4> T, Z;
   T = viskores::Transform3DTranslate(this->XPan, this->YPan, 0.f);
@@ -803,40 +900,49 @@ VISKORES_CONT void Camera::CreateRaysImpl(Ray<Precision>& rays, const viskores::
   }
   else
   {
-    viskores::Float32 vl, vr, vb, vt;
-    this->GetViewport(vl, vr, vb, vt);
+    if (this->Camera3D.OrthographicHeight > 0.f)
+      invoke(Ortho3DRayGen{ *this }, rays.Dir, rays.Origin, rays.PixelIdx);
+    else
+    {
+      viskores::Float32 vl, vr, vb, vt;
+      this->GetViewport(vl, vr, vb, vt);
 
-    //Create the ray direction
-    invoke(PerspectiveRayGen{ this->Width,
-                              this->Height,
-                              this->Camera3D.FieldOfView,
-                              this->Camera3D.AspectRatio,
-                              this->LookDirection,
-                              this->Camera3D.ViewUp,
-                              this->Camera3D.XPan,
-                              this->Camera3D.YPan,
-                              this->Camera3D.Zoom,
-                              vl,
-                              vr,
-                              vb,
-                              vt,
-                              this->SubsetWidth,
-                              this->SubsetMinX,
-                              this->SubsetMinY },
-           rays.DirX,
-           rays.DirY,
-           rays.DirZ,
-           rays.PixelIdx);
+      //Create the ray direction
+      invoke(PerspectiveRayGen{ this->Width,
+                                this->Height,
+                                this->Camera3D.FieldOfView,
+                                this->Camera3D.AspectRatio,
+                                this->LookDirection,
+                                this->Camera3D.ViewUp,
+                                this->Camera3D.XPan,
+                                this->Camera3D.YPan,
+                                this->Camera3D.Zoom,
+                                vl,
+                                vr,
+                                vb,
+                                vt,
+                                this->SubsetWidth,
+                                this->SubsetMinX,
+                                this->SubsetMinY },
+             rays.DirX,
+             rays.DirY,
+             rays.DirZ,
+             rays.PixelIdx);
 
-    //Set the origin of the ray back to the camera position
-    viskores::cont::ArrayHandleConstant<Precision> posX(this->Camera3D.Position[0], rays.NumRays);
-    viskores::cont::Algorithm::Copy(posX, rays.OriginX);
+      //Set the origin of the ray back to the camera position
+      viskores::cont::ArrayHandleConstant<Precision> posX(this->Camera3D.Position[0], rays.NumRays);
+      viskores::cont::Algorithm::Copy(posX, rays.OriginX);
 
-    viskores::cont::ArrayHandleConstant<Precision> posY(this->Camera3D.Position[1], rays.NumRays);
-    viskores::cont::Algorithm::Copy(posY, rays.OriginY);
+      viskores::cont::ArrayHandleConstant<Precision> posY(this->Camera3D.Position[1], rays.NumRays);
+      viskores::cont::Algorithm::Copy(posY, rays.OriginY);
 
-    viskores::cont::ArrayHandleConstant<Precision> posZ(this->Camera3D.Position[2], rays.NumRays);
-    viskores::cont::Algorithm::Copy(posZ, rays.OriginZ);
+      viskores::cont::ArrayHandleConstant<Precision> posZ(this->Camera3D.Position[2], rays.NumRays);
+      viskores::cont::Algorithm::Copy(posZ, rays.OriginZ);
+    }
+    invoke(ClipCameraRays(this->LookDirection, this->NearPlane, this->FarPlane),
+           rays.Dir,
+           rays.MinDistance,
+           rays.MaxDistance);
   }
 
   time = timer.GetElapsedTime();

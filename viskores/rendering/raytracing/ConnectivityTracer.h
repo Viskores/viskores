@@ -106,6 +106,9 @@ public:
 
   void SetBackgroundColor(const viskores::Vec4f_32& backgroundColor);
   void SetSampleDistance(const viskores::Float32& distance);
+  // Opt in to ray-origin-aligned, half-open tetrahedral/planar-hex sampling and geometric
+  // entry/end distances in PartialTrace. Legacy and energy modes are unchanged.
+  void SetUseRayAlignedSampling(bool enabled);
   void SetColorMap(const viskores::cont::ArrayHandle<viskores::Vec4f_32>& colorMap);
 
   MeshConnectivityContainer* GetMeshContainer() { return this->MeshContainer; }
@@ -157,6 +160,9 @@ public:
 
 private:
   template <typename FloatType>
+  std::vector<PartialComposite<FloatType>> AlignedPartialTrace(Ray<FloatType>& rays);
+
+  template <typename FloatType>
   void ValidateRayBuffers(const Ray<FloatType>& rays) const;
 
   template <typename FloatType>
@@ -191,6 +197,7 @@ protected:
   viskores::Float32 BoundingBox[6];
 
   viskores::cont::ArrayHandle<viskores::Vec4f_32> ColorMap;
+  viskores::cont::ArrayHandle<viskores::Id4> AlignedTriangles;
 
   viskores::Vec4f_32 BackgroundColor;
   viskores::Float32 SampleDistance;
@@ -204,6 +211,7 @@ protected:
   viskores::Float64 BumpDistance;
   //
   // flags
+  bool UseRayAlignedSampling = false;
   bool CountRayStatus;
   bool MeshConnIsConstructed;
   bool DebugFiltersOn;

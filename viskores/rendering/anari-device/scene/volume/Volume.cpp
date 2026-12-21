@@ -20,7 +20,8 @@ struct UnknownVolume : public viskores_device::Volume
 
   viskores::Bounds bounds() const override;
   void render(viskores::rendering::Canvas& canvas,
-              const viskores::rendering::Camera& camera) const override;
+              const viskores::rendering::Camera& camera,
+              const viskores_device::Instance*) const override;
   bool isValid() const override;
 };
 
@@ -34,7 +35,9 @@ viskores::Bounds UnknownVolume::bounds() const
   return viskores::Bounds{};
 }
 
-void UnknownVolume::render(viskores::rendering::Canvas&, const viskores::rendering::Camera&) const
+void UnknownVolume::render(viskores::rendering::Canvas&,
+                           const viskores::rendering::Camera&,
+                           const viskores_device::Instance*) const
 {
 }
 
@@ -66,6 +69,12 @@ Volume* Volume::createInstance(std::string_view subtype, ViskoresDeviceGlobalSta
 void Volume::commitParameters()
 {
   m_id = getParam<uint32_t>("id", ~0u);
+  this->m_amrEnabled = this->hasParam("viskores.amr.group") || this->hasParam("viskores.amr.level");
+  this->m_amrValid = !this->m_amrEnabled ||
+    (this->hasParam("viskores.amr.group", ANARI_UINT32) &&
+     this->hasParam("viskores.amr.level", ANARI_UINT32));
+  this->m_amrGroup = getParam<uint32_t>("viskores.amr.group", 0);
+  this->m_amrLevel = getParam<uint32_t>("viskores.amr.level", 0);
 }
 
 void Volume::finalize()

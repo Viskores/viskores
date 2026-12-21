@@ -9,6 +9,7 @@
 
 #include <viskores/rendering/CanvasRayTracer.h>
 
+#include <viskores/cont/Invoker.h>
 #include <viskores/cont/TryExecute.h>
 #include <viskores/rendering/Canvas.h>
 #include <viskores/rendering/Color.h>
@@ -39,12 +40,16 @@ class SurfaceConverter : public viskores::worklet::WorkletMapField
 {
   viskores::Matrix<viskores::Float32, 4, 4> ViewProjMat;
   bool WriteDepth;
+  viskores::Vec3f_32 CameraPosition;
 
 public:
   VISKORES_CONT
-  SurfaceConverter(const viskores::Matrix<viskores::Float32, 4, 4> viewProjMat, bool writeDepth)
+  SurfaceConverter(const viskores::Matrix<viskores::Float32, 4, 4> viewProjMat,
+                   bool writeDepth,
+                   const viskores::Vec3f_32& cameraPosition)
     : ViewProjMat(viewProjMat)
     , WriteDepth(writeDepth)
+    , CameraPosition(cameraPosition)
   {
   }
 
@@ -74,10 +79,15 @@ public:
     viskores::Float32 depth = viskores::NegativeInfinity32();
     viskores::Float32 distanceToCamera = viskores::Infinity32();
 
-    const bool hasProjectedDepth = (inDepth >= Precision{ 0 });
+    // Misses can retain a finite ray limit. A transparent contribution must
+    // not replace an existing hit or turn an untouched pixel into a hit.
+    bool hasProjectedDepth = viskores::IsFinite(inDepth) && inDepth >= Precision{ 0 } &&
+      colorBufferIn.Get(index * 4 + 3) > Precision{ 0 };
     if (hasProjectedDepth)
     {
       viskores::Vec<Precision, 3> intersection = origin + inDepth * dir;
+      distanceToCamera = static_cast<viskores::Float32>(
+        viskores::Magnitude(intersection - viskores::Vec<Precision, 3>(this->CameraPosition)));
 
       viskores::Vec4f_32 point;
       point[0] = static_cast<viskores::Float32>(intersection[0]);
@@ -93,16 +103,11 @@ public:
       }
       else
       {
-        // This condition can happen when the ray is at the origin (inDepth = 0), which is a
-        // singularity in the projection matrix. I'm not sure this is the right think to do since
-        // it looks like depth is supposed to be between 0 and 1. It seems wrong that you would
-        // ever get a ray in front of the near plane, so the "right" solution may be to fix this
-        // elsewhere.
-        depth = viskores::NegativeInfinity32();
+        hasProjectedDepth = false;
       }
+      hasProjectedDepth =
+        hasProjectedDepth && viskores::IsFinite(depth) && viskores::IsFinite(distanceToCamera);
     }
-
-    distanceToCamera = static_cast<viskores::Float32>(inDepth);
 
     viskores::Vec4f_32 color;
     color[0] = static_cast<viskores::Float32>(colorBufferIn.Get(index * 4 + 0));
@@ -156,15 +161,16 @@ VISKORES_CONT void WriteToCanvas(const viskores::rendering::raytracing::Ray<Prec
     viskores::MatrixMultiply(camera.CreateProjectionMatrix(canvas->GetWidth(), canvas->GetHeight()),
                              camera.CreateViewMatrix());
 
-  viskores::worklet::DispatcherMapField<SurfaceConverter>(SurfaceConverter(viewProjMat, writeDepth))
-    .Invoke(rays.PixelIdx,
-            colors,
-            rays.Distance,
-            rays.Origin,
-            rays.Dir,
-            canvas->GetDepthBuffer(),
-            canvas->GetDistancesToCamera(),
-            canvas->GetColorBuffer());
+  viskores::cont::Invoker invoke;
+  invoke(SurfaceConverter(viewProjMat, writeDepth, camera.GetPosition()),
+         rays.PixelIdx,
+         colors,
+         rays.Distance,
+         rays.Origin,
+         rays.Dir,
+         canvas->GetDepthBuffer(),
+         canvas->GetDistancesToCamera(),
+         canvas->GetColorBuffer());
 
   //Force the transfer so the vectors contain data from device
   canvas->GetColorBuffer().WritePortal().Get(0);

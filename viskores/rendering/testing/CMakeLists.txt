@@ -27,3 +27,7 @@ set(unit_tests
 )
 
 viskores_unit_tests(SOURCES ${unit_tests})
+
+if (Viskores_ENABLE_MPI)
+  viskores_unit_tests(MPI SOURCES UnitTestDistributedSurfaceCompositor.cxx)
+endif()

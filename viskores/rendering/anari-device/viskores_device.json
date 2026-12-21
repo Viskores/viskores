@@ -20,6 +20,230 @@
   },
   "objects": [
     {
+      "type": "ANARI_VOLUME",
+      "name": "transferFunction1D",
+      "parameters": [
+        {
+          "name": "viskores.amr.group", "types": ["ANARI_UINT32"], "tags": [],
+          "description": "AMR hierarchy ID. Requires viskores.amr.level. Absent pair disables automatic coverage."
+        },
+        {
+          "name": "viskores.amr.level", "types": ["ANARI_UINT32"], "tags": [],
+          "description": "AMR refinement level. Higher levels cover coarse cells within the same group. Requires viskores.amr.group."
+        }
+      ]
+    },
+    {
+      "type": "ANARI_SPATIAL_FIELD",
+      "name": "structuredRegular",
+      "description": "Uniform point-centered scalar field with optional source-cell exclusion.",
+      "parameters": [
+        {
+          "name": "data",
+          "types": ["ANARI_ARRAY3D"],
+          "elementType": ["ANARI_UFIXED8", "ANARI_FIXED16", "ANARI_UFIXED16", "ANARI_FLOAT32", "ANARI_FLOAT64"],
+          "tags": ["required"],
+          "description": "Array of vertex-centered scalar values."
+        },
+        {
+          "name": "origin",
+          "types": ["ANARI_FLOAT32_VEC3"],
+          "tags": [],
+          "default": [0.0, 0.0, 0.0],
+          "description": "Origin of the grid in object space."
+        },
+        {
+          "name": "spacing",
+          "types": ["ANARI_FLOAT32_VEC3"],
+          "tags": [],
+          "default": [1.0, 1.0, 1.0],
+          "description": "Cell spacing in object space. Masked fields require finite positive spacing."
+        },
+        {
+          "name": "viskores.cellGhost",
+          "types": ["ANARI_ARRAY1D"],
+          "elementType": ["ANARI_UINT8"],
+          "tags": [],
+          "description": "Optional X-fastest UInt8 mask with one value per source cell. Zero retains the cell; any nonzero value excludes it. Absent or all-zero masks preserve uniform storage and tracing."
+        }
+      ]
+    },
+    {
+      "type": "ANARI_SPATIAL_FIELD",
+      "name": "viskores_structuredRectilinear",
+      "description": "Serial and native MPI rectilinear volumes with native physical-coordinate trilinear interpolation and explicit per-cell ownership through ghost masks. Strictly increasing Float32 axes, vertex/cell data, and optional cell exclusion.",
+      "parameters": [
+        {
+          "name": "axis.x",
+          "types": [
+            "ANARI_ARRAY1D"
+          ],
+          "elementType": [
+            "ANARI_FLOAT32"
+          ],
+          "tags": [
+            "required"
+          ],
+          "description": "Finite strictly increasing x coordinates; at least two entries."
+        },
+        {
+          "name": "axis.y",
+          "types": [
+            "ANARI_ARRAY1D"
+          ],
+          "elementType": [
+            "ANARI_FLOAT32"
+          ],
+          "tags": [
+            "required"
+          ],
+          "description": "Finite strictly increasing y coordinates; at least two entries."
+        },
+        {
+          "name": "axis.z",
+          "types": [
+            "ANARI_ARRAY1D"
+          ],
+          "elementType": [
+            "ANARI_FLOAT32"
+          ],
+          "tags": [
+            "required"
+          ],
+          "description": "Finite strictly increasing z coordinates; at least two entries."
+        },
+        {
+          "name": "vertex.data",
+          "types": [
+            "ANARI_ARRAY1D"
+          ],
+          "elementType": [
+            "ANARI_UFIXED8",
+            "ANARI_FIXED16",
+            "ANARI_UFIXED16",
+            "ANARI_FLOAT32",
+            "ANARI_FLOAT64"
+          ],
+          "tags": [],
+          "description": "X-fastest flattened vertex scalars. vertex.data takes precedence if both are present."
+        },
+        {
+          "name": "cell.data",
+          "types": [
+            "ANARI_ARRAY1D"
+          ],
+          "elementType": [
+            "ANARI_UFIXED8",
+            "ANARI_FIXED16",
+            "ANARI_UFIXED16",
+            "ANARI_FLOAT32",
+            "ANARI_FLOAT64"
+          ],
+          "tags": [],
+          "description": "X-fastest flattened cell scalars. vertex.data takes precedence if both are present."
+        },
+        {
+          "name": "viskores.cellGhost",
+          "types": [
+            "ANARI_ARRAY1D"
+          ],
+          "elementType": [
+            "ANARI_UINT8"
+          ],
+          "tags": [],
+          "description": "Optional X-fastest source-cell mask: zero retains a cell; any nonzero value excludes it."
+        }
+      ]
+    },
+    {
+      "type": "ANARI_SPATIAL_FIELD",
+      "name": "unstructured",
+      "description": "Homogeneous or mixed tetrahedral, validated hexahedral, planar convex wedge, or planar-base convex pyramid spatial fields. Validated homogeneous and mixed fields support Serial and native MPI frames with conforming complete shared faces, including planar and certified warped hexahedra.",
+      "parameters": [
+        {
+          "name": "vertex.position",
+          "types": [
+            "ANARI_ARRAY1D"
+          ],
+          "elementType": [
+            "ANARI_FLOAT32_VEC3"
+          ],
+          "tags": [],
+          "description": "vertex.position"
+        },
+        {
+          "name": "vertex.data",
+          "types": [
+            "ANARI_ARRAY1D"
+          ],
+          "elementType": [
+            "ANARI_UFIXED8",
+            "ANARI_FIXED16",
+            "ANARI_UFIXED16",
+            "ANARI_FLOAT32",
+            "ANARI_FLOAT64"
+          ],
+          "tags": [],
+          "description": "vertex.data"
+        },
+        {
+          "name": "cell.data",
+          "types": [
+            "ANARI_ARRAY1D"
+          ],
+          "elementType": [
+            "ANARI_UFIXED8",
+            "ANARI_FIXED16",
+            "ANARI_UFIXED16",
+            "ANARI_FLOAT32",
+            "ANARI_FLOAT64"
+          ],
+          "tags": [],
+          "description": "cell.data"
+        },
+        {
+          "name": "index",
+          "types": [
+            "ANARI_ARRAY1D"
+          ],
+          "elementType": [
+            "ANARI_UINT32"
+          ],
+          "tags": [],
+          "description": "index"
+        },
+        {
+          "name": "cell.type",
+          "types": [
+            "ANARI_ARRAY1D"
+          ],
+          "elementType": [
+            "ANARI_UINT8"
+          ],
+          "tags": [],
+          "description": "Homogeneous or mixed tetrahedra (10), validated hexahedra (12), planar convex wedges (13), or planar-base convex pyramids (14)."
+        },
+        {
+          "name": "viskores.cellGhost",
+          "types": ["ANARI_ARRAY1D"],
+          "elementType": ["ANARI_UINT8"],
+          "tags": [],
+          "description": "Optional per-cell exclusion mask for Serial and native MPI unstructured fields: zero retains the cell, any nonzero value excludes it. One UInt8 per source cell; absent retains all cells. Each physical cell requires exactly one retained owner across MPI ranks/domains; ghost-only fields impose no sampling constraints."
+        },
+        {
+          "name": "cell.index",
+          "types": [
+            "ANARI_ARRAY1D"
+          ],
+          "elementType": [
+            "ANARI_UINT32"
+          ],
+          "tags": [],
+          "description": "cell.index"
+        }
+      ]
+    },
+    {
       "type": "ANARI_DEVICE",
       "parameters": [
         {
@@ -73,6 +297,28 @@
           "tags": [],
           "default": 1.0,
           "description": "ambient light intensity"
+        }
+      ]
+    },
+    {
+      "type": "ANARI_FRAME",
+      "parameters": [
+        {
+          "name": "viskores.mpi",
+          "tags": [],
+          "types": [
+            "ANARI_BOOL"
+          ],
+          "default": false,
+          "description": "Enable collective native MPI compositing of opaque surfaces and disjoint structured, tetrahedral, validated hexahedral volumes (including certified warped cells), planar convex wedge volumes, or planar-base convex pyramid volumes; map output on communicator rank zero."
+        },
+        {
+          "name": "mpiCommunicator",
+          "tags": [],
+          "types": [
+            "ANARI_VOID_POINTER"
+          ],
+          "description": "Pointer to MPI_Comm; copied at commit and duplicated on first collective render. Defaults to MPI_COMM_WORLD."
         }
       ]
     }

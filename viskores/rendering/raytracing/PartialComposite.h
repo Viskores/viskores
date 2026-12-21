@@ -26,6 +26,8 @@ struct VISKORES_RENDERING_RAYTRACING_NO_EXPORT PartialComposite
   viskores::cont::ArrayHandle<viskores::Id> PixelIds; // pixel that owns composite
   viskores::cont::ArrayHandle<FloatType> Distances;   // distance of composite end
   ChannelBuffer<FloatType> Buffer;                    // holds either color or absorption
+  // Optional geometric entry distances, populated by aligned volume tracing.
+  viskores::cont::ArrayHandle<FloatType> EntryDistances;
   // (optional fields)
   ChannelBuffer<FloatType> Intensities;               // holds the intensity emerging from each ray
   viskores::cont::ArrayHandle<FloatType> PathLengths; // Total distance traversed through the mesh

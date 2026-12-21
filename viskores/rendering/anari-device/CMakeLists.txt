@@ -26,22 +26,24 @@ set (sources
   camera/Perspective.cpp
   renderer/Renderer.cpp
   scene/Group.cpp
-  scene/Instance.cpp
   scene/World.cpp
   scene/light/Light.cpp
   scene/surface/Surface.cpp
   scene/surface/geometry/Geometry.cpp
   scene/surface/material/Material.cpp
-  scene/surface/material/MatteMaterial.cpp
   scene/surface/material/sampler/Image1DSampler.cpp
   scene/surface/material/sampler/Image2DSampler.cpp
   scene/surface/material/sampler/Sampler.cpp
   scene/volume/Volume.cpp
   scene/volume/spatial_field/SpatialField.cpp
   scene/volume/spatial_field/StructuredRegularField.cpp
+  scene/volume/spatial_field/UnstructuredField.cpp
+  scene/volume/spatial_field/StructuredRectilinearField.cpp
   )
 
 set(device_sources
+  scene/Instance.cpp
+  scene/surface/material/MatteMaterial.cpp
   array/ArrayConversion.cpp
   frame/Frame.cpp
   scene/surface/geometry/Cylinder.cpp
@@ -61,6 +63,9 @@ target_link_libraries(anari_library_viskores
 PUBLIC
   anari::helium
   )
+if (Viskores_ENABLE_MPI)
+  target_link_libraries(anari_library_viskores PRIVATE MPI::MPI_CXX)
+endif()
 
 # helium and anari_backend are static archives. Without this, the device
 # exports their symbols, and any other helium-based ANARI device loaded into the

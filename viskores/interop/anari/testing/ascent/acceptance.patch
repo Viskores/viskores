@@ -1,0 +1,350 @@
+diff --git a/src/libs/ascent/ascent.cpp b/src/libs/ascent/ascent.cpp
+index 9f63d33..7c3c5e7 100644
+--- a/src/libs/ascent/ascent.cpp
++++ b/src/libs/ascent/ascent.cpp
+@@ -1,3 +1,4 @@
++#include <cstdlib>
+ //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~//
+ // Copyright (c) Lawrence Livermore National Security, LLC and other Ascent
+ // Project developers. See top-level LICENSE AND COPYRIGHT files for dates and
+@@ -689,6 +690,11 @@ Ascent::open(const conduit::Node &options)
+ void
+ Ascent::publish(const conduit::Node &data)
+ {
++    if(const char* capture = std::getenv("ASCENT_ACCEPTANCE_CAPTURE"))
++    {
++        static int index = 0;
++        data.save(std::string(capture) + "/input-" + std::to_string(index++) + ".json", "conduit_base64_json");
++    }
+     ASCENT_ANNOTATE_MARK_SCOPE("ascent publish");
+     try
+     {
+@@ -734,6 +740,11 @@ Ascent::publish(const conduit::Node &data)
+ void
+ Ascent::execute(const conduit::Node &actions)
+ {
++    if(const char* capture = std::getenv("ASCENT_ACCEPTANCE_CAPTURE"))
++    {
++        static int index = 0;
++        actions.save(std::string(capture) + "/actions-" + std::to_string(index++) + ".json", "json");
++    }
+     ASCENT_ANNOTATE_MARK_SCOPE("ascent execute");
+     try
+     {
+diff --git a/src/libs/vtkh/CMakeLists.txt b/src/libs/vtkh/CMakeLists.txt
+index 58479f1..cfbaf3e 100644
+--- a/src/libs/vtkh/CMakeLists.txt
++++ b/src/libs/vtkh/CMakeLists.txt
+@@ -191,3 +191,7 @@ if (MPI_FOUND)
+   # Install libraries
+   install(TARGETS vtkh_mpi EXPORT ascent)
+ endif()
++
++if(TARGET vtkh_rendering)
++  target_link_libraries(vtkh_rendering PUBLIC viskores::anari)
++endif()
+diff --git a/src/libs/vtkh/rendering/Renderer.cpp b/src/libs/vtkh/rendering/Renderer.cpp
+index c2ff44d..b1701a1 100644
+--- a/src/libs/vtkh/rendering/Renderer.cpp
++++ b/src/libs/vtkh/rendering/Renderer.cpp
+@@ -1,4 +1,5 @@
+ #include "Renderer.hpp"
++#include "AcceptanceRenderer.hpp"
+ #include <vtkh/compositing/Compositor.hpp>
+ 
+ #include <vtkh/Logger.hpp>
+@@ -206,6 +207,7 @@ Renderer::Update()
+ #endif
+   PreExecute();
+   DoExecute();
++  vtkh_acceptance::Capture(m_renders, GetName());
+   PostExecute();
+   VTKH_DATA_CLOSE();
+ }
+@@ -223,6 +225,11 @@ Renderer::PostExecute()
+ void
+ Renderer::DoExecute()
+ {
++  if(vtkh_acceptance::UseANARI() && GetName() == "vtkh::RayTracer")
++  {
++    vtkh_acceptance::Render(m_input, m_field_name, m_color_table, m_range, m_renders, false);
++    return;
++  }
+   if(m_mapper.get() == 0)
+   {
+     std::string msg = "Renderer Error: no renderer was set by sub-class";
+diff --git a/src/libs/vtkh/rendering/VolumeRenderer.cpp b/src/libs/vtkh/rendering/VolumeRenderer.cpp
+index 90629a2..82d7339 100644
+--- a/src/libs/vtkh/rendering/VolumeRenderer.cpp
++++ b/src/libs/vtkh/rendering/VolumeRenderer.cpp
+@@ -1,4 +1,5 @@
+ #include "VolumeRenderer.hpp"
++#include "AcceptanceRenderer.hpp"
+ 
+ #include <vtkh/utils/viskores_array_utils.hpp>
+ #include <vtkh/compositing/Compositor.hpp>
+@@ -439,6 +440,7 @@ VolumeRenderer::Update()
+ 
+   PreExecute();
+   DoExecute();
++  vtkh_acceptance::Capture(m_renders, GetName());
+   PostExecute();
+ 
+   VTKH_DATA_CLOSE();
+@@ -472,6 +474,11 @@ void VolumeRenderer::CorrectOpacity()
+ void
+ VolumeRenderer::DoExecute()
+ {
++  if(vtkh_acceptance::UseANARI())
++  {
++    vtkh_acceptance::Render(m_input, m_field_name, m_corrected_color_table, m_range, m_renders, true);
++    return;
++  }
+   if(m_input->OneDomainPerRank() && !m_has_unstructured)
+   {
+     // Danger: this logic only works if there is exactly one per rank
+diff --git a/src/tests/ascent/t_ascent_render_3d.cpp b/src/tests/ascent/t_ascent_render_3d.cpp
+index b87a74e..e23327d 100644
+--- a/src/tests/ascent/t_ascent_render_3d.cpp
++++ b/src/tests/ascent/t_ascent_render_3d.cpp
+@@ -5074,3 +5074,81 @@ int main(int argc, char* argv[])
+     result = RUN_ALL_TESTS();
+     return result;
+ }
++
++// Acceptance-derived cell-associated Blueprint braid fixture.
++TEST(ascent_render_3d, acceptance_radial_cell)
++{
++    // the ascent runtime is currently our only rendering runtime
++    Node n;
++    ascent::about(n);
++    // only run this test if ascent was built with viskores support
++    if(n["runtimes/ascent/viskores/status"].as_string() == "disabled")
++    {
++        ASCENT_INFO("Ascent support disabled, skipping 3D default"
++                      "Pipeline test");
++
++        return;
++    }
++
++
++    //
++    // Create an example mesh.
++    //
++    Node data, verify_info;
++    conduit::blueprint::mesh::examples::braid("hexs",
++                                              EXAMPLE_MESH_SIDE_DIM,
++                                              EXAMPLE_MESH_SIDE_DIM,
++                                              EXAMPLE_MESH_SIDE_DIM,
++                                              data);
++
++    EXPECT_TRUE(conduit::blueprint::mesh::verify(data,verify_info));
++
++    ASCENT_INFO("Testing 3D Rendering with Default Pipeline");
++
++
++    string output_path = prepare_output_dir();
++    string output_file = conduit::utils::join_file_path(output_path,"acceptance_radial_cell");
++
++    // remove old images before rendering
++    remove_test_image(output_file);
++
++
++    //
++    // Create the actions.
++    //
++
++    conduit::Node scenes;
++    scenes["s1/plots/p1/type"]         = "pseudocolor";
++    scenes["s1/plots/p1/field"] = "radial";
++    scenes["s1/image_prefix"] = output_file;
++
++
++    conduit::Node actions;
++    conduit::Node &add_plots = actions.append();
++    add_plots["action"] = "add_scenes";
++    add_plots["scenes"] = scenes;
++
++    //
++    // Run Ascent
++    //
++
++    Ascent ascent;
++
++    Node ascent_opts;
++    //ascent_opts["ascent_info"] = "verbose";
++    ascent_opts["timings"] = "true";
++    ascent_opts["runtime/type"] = "ascent";
++    ascent.open(ascent_opts);
++    ascent.publish(data);
++    ascent.execute(actions);
++    ascent.close();
++
++    // check that we created an image
++    // This derived case has no independent PNG baseline. The acceptance runner
++    // compares raw color/depth with the native renderer instead.
++    EXPECT_EQ(data["fields/radial/association"].as_string(), "element");
++    EXPECT_EQ(data["fields/radial/values"].dtype().number_of_elements(), 19*19*19);
++    EXPECT_TRUE(conduit::utils::is_file(output_file + "_000100.png"));
++}
++
++
+diff --git a/src/tests/vtkh/t_vtk-h_multi_render.cpp b/src/tests/vtkh/t_vtk-h_multi_render.cpp
+index d4b1628..699461d 100644
+--- a/src/tests/vtkh/t_vtk-h_multi_render.cpp
++++ b/src/tests/vtkh/t_vtk-h_multi_render.cpp
+@@ -82,6 +82,85 @@ TEST(vtkh_raytracer, vtkh_serial_render)
+   delete iso_output;
+ }
+ 
++// Acceptance variant: preserve the 11-view mixed scene, use a safe point field.
++TEST(vtkh_raytracer, vtkh_serial_batch_point_acceptance)
++{
++#ifdef VISKORES_ENABLE_KOKKOS
++  vtkh::InitializeKokkos();
++#endif
++  vtkh::DataSet data_set;
++
++  const int base_size = 32;
++  const int num_blocks = 4;
++
++  for(int i = 0; i < num_blocks; ++i)
++  {
++    data_set.AddDomain(CreateTestData(i, num_blocks, base_size), i);
++  }
++
++  vtkh::MarchingCubes marcher;
++  marcher.SetInput(&data_set);
++  marcher.SetField("point_data_Float64");
++
++  const int num_vals = 2;
++  double iso_vals [num_vals];
++  iso_vals[0] = -1; // ask for something that does not exist
++  iso_vals[1] = (float)base_size * (float)num_blocks * 0.5f;
++
++  marcher.SetIsoValues(iso_vals, num_vals);
++  marcher.AddMapField("point_data_Float64");
++  marcher.AddMapField("cell_data_Float64");
++  marcher.Update();
++
++  vtkh::DataSet *iso_output = marcher.GetOutput();
++
++  viskores::Bounds bounds = data_set.GetGlobalBounds();
++
++  viskores::rendering::Camera camera;
++  camera.ResetToBounds(bounds);
++
++  vtkh::RayTracer tracer;
++  tracer.SetInput(iso_output);
++  tracer.SetField("point_data_Float64");
++
++  viskores::cont::ColorTable color_map("Cool to Warm");
++  color_map.AddPointAlpha(0.0, .1);
++  color_map.AddPointAlpha(1.0, .3);
++
++  vtkh::VolumeRenderer v_tracer;
++  v_tracer.SetColorTable(color_map);
++  v_tracer.SetInput(&data_set);
++  v_tracer.SetField("point_data_Float64");
++
++  vtkh::Render render1 = vtkh::MakeRender(512,
++                                         512,
++                                         camera,
++                                         data_set,
++                                         "multi_batch");
++
++  const int num_images = 11;
++  std::vector<vtkh::Render> renders;
++  for(int i = 0; i < num_images; ++i)
++  {
++    vtkh::Render tmp = render1.Copy();
++    camera.Azimuth(float(i));
++    tmp.SetCamera(camera);
++    std::stringstream name;
++    name << "point_batch_"<<i;
++    tmp.SetImageName(name.str());
++    renders.push_back(tmp);
++  }
++
++  vtkh::Scene scene;
++  scene.SetRenderBatchSize(5);
++  scene.SetRenders(renders);
++  scene.AddRenderer(&v_tracer);
++  scene.AddRenderer(&tracer);
++  scene.Render();
++
++  delete iso_output;
++}
++
+ //----------------------------------------------------------------------------
+ TEST(vtkh_raytracer, vtkh_serial_batch)
+ {
+diff --git a/src/tests/vtkh/t_vtk-h_raytracer.cpp b/src/tests/vtkh/t_vtk-h_raytracer.cpp
+index 210f182..27f701f 100644
+--- a/src/tests/vtkh/t_vtk-h_raytracer.cpp
++++ b/src/tests/vtkh/t_vtk-h_raytracer.cpp
+@@ -52,3 +52,40 @@ TEST(vtkh_raytracer, vtkh_serial_render)
+   scene.AddRenderer(&tracer);
+   scene.Render();
+ }
++
++// Acceptance-derived cell-field variant of the fixture above.
++TEST(vtkh_raytracer, vtkh_serial_cell_field)
++{
++#ifdef VISKORES_ENABLE_KOKKOS
++  vtkh::InitializeKokkos();
++#endif
++  vtkh::DataSet data_set;
++
++  const int base_size = 32;
++  const int num_blocks = 2;
++
++  for(int i = 0; i < num_blocks; ++i)
++  {
++    data_set.AddDomain(CreateTestData(i, num_blocks, base_size), i);
++  }
++
++  viskores::Bounds bounds = data_set.GetGlobalBounds();
++
++  viskores::rendering::Camera camera;
++  camera.SetPosition(viskores::Vec<viskores::Float64,3>(-16, -16, -16));
++  camera.ResetToBounds(bounds);
++  vtkh::Render render = vtkh::MakeRender(512,
++                                         512,
++                                         camera,
++                                         data_set,
++                                         "ray_tracer_cell");
++  vtkh::RayTracer tracer;
++
++  tracer.SetInput(&data_set);
++  tracer.SetField("cell_data_Float64");
++
++  vtkh::Scene scene;
++  scene.AddRender(render);
++  scene.AddRenderer(&tracer);
++  scene.Render();
++}
+diff --git a/src/libs/vtkh/filters/Clip.cpp b/src/libs/vtkh/filters/Clip.cpp
+index 7ad330a..94efaa7 100644
+--- a/src/libs/vtkh/filters/Clip.cpp
++++ b/src/libs/vtkh/filters/Clip.cpp
+@@ -163,12 +163,12 @@ void
+ Clip::SetBoxClip(const viskores::Bounds &clipping_bounds)
+ {
+   m_do_multi_plane = false;
+-  auto box = viskores::Box({ clipping_bounds.X.Min,
+-                         clipping_bounds.Y.Min,
+-                         clipping_bounds.Z.Min},
+-                       { clipping_bounds.X.Max,
+-                         clipping_bounds.Y.Max,
+-                         clipping_bounds.Z.Max});
++  auto box = viskores::Box({ static_cast<viskores::FloatDefault>(clipping_bounds.X.Min),
++                         static_cast<viskores::FloatDefault>(clipping_bounds.Y.Min),
++                         static_cast<viskores::FloatDefault>(clipping_bounds.Z.Min)},
++                       { static_cast<viskores::FloatDefault>(clipping_bounds.X.Max),
++                         static_cast<viskores::FloatDefault>(clipping_bounds.Y.Max),
++                         static_cast<viskores::FloatDefault>(clipping_bounds.Z.Max)});
+ 
+   m_internals->m_func = box;
+ }
+

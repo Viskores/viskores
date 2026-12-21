@@ -7,6 +7,7 @@
 //============================================================================
 
 #include <viskores/rendering/raytracing/VolumeRendererStructured.h>
+#include <viskores/rendering/internal/VolumeCell.h>
 
 #include <cmath>
 #include <iostream>
@@ -48,6 +49,18 @@ public:
   inline bool IsInside(const viskores::Vec3f_32& point) const
   {
     return static_cast<const Derived*>(this)->Locator.IsInside(point);
+  }
+
+  // A canonical lattice endpoint can round just outside the geometric bounds.
+  // Evaluate that accepted sample at the boundary, matching native-cell tracing.
+  VISKORES_EXEC
+  inline void ClampPoint(viskores::Vec3f_32& point) const
+  {
+    const auto& coordinates = static_cast<const Derived*>(this)->Coordinates;
+    const auto lower = coordinates.Get(0);
+    const auto upper = coordinates.Get(coordinates.GetNumberOfValues() - 1);
+    for (int a = 0; a < 3; ++a)
+      point[a] = viskores::Min(upper[a], viskores::Max(lower[a], point[a]));
   }
 
   // Assumes point inside the data set
@@ -203,6 +216,7 @@ private:
   viskores::Float32 InverseDeltaScalar;
   LocatorType Locator;
   viskores::Float32 MeshEpsilon;
+  bool RayAlignedSampling;
 
 public:
   VISKORES_CONT
@@ -212,6 +226,7 @@ public:
           const viskores::Float32& sampleDistance,
           const LocatorType& locator,
           const viskores::Float32& meshEpsilon,
+          bool rayAlignedSampling,
           viskores::cont::Token& token)
     : ColorMap(colorMap.PrepareForInput(DeviceAdapterTag(), token))
     , MinScalar(minScalar)
@@ -219,6 +234,7 @@ public:
     , InverseDeltaScalar(minScalar)
     , Locator(locator)
     , MeshEpsilon(meshEpsilon)
+    , RayAlignedSampling(rayAlignedSampling)
   {
     ColorMapSize = colorMap.GetNumberOfValues() - 1;
     if ((maxScalar - minScalar) != 0.f)
@@ -257,12 +273,22 @@ public:
     //get the initial sample position;
     viskores::Vec3f_32 sampleLocation;
     // find the distance to the first sample
-    viskores::Float32 distance = minDistance + MeshEpsilon;
+    const auto endIndex =
+      viskores::rendering::internal::volume::LatticeIndex(maxDistance, SampleDistance);
+    viskores::Float32 sampleIndex =
+      viskores::rendering::internal::volume::LatticeIndex(minDistance, SampleDistance);
+    if (RayAlignedSampling && (!viskores::IsFinite(sampleIndex) || endIndex >= 16777216.f))
+    {
+      this->RaiseError("Sample spacing is too small for the ray distance");
+      return;
+    }
+    viskores::Float32 distance =
+      RayAlignedSampling ? sampleIndex * SampleDistance : minDistance + MeshEpsilon;
     sampleLocation = rayOrigin + distance * rayDir;
     // since the calculations are slightly different, we could hit an
     // edge case where the first sample location may not be in the data set.
     // Thus, advance to the next sample location
-    while (!Locator.IsInside(sampleLocation) && distance < maxDistance)
+    while (!RayAlignedSampling && !Locator.IsInside(sampleLocation) && distance < maxDistance)
     {
       distance += SampleDistance;
       sampleLocation = rayOrigin + distance * rayDir;
@@ -293,7 +319,10 @@ public:
     viskores::Id3 cell(0, 0, 0);
     viskores::Vec3f_32 invSpacing(0.f, 0.f, 0.f);
 
-    while (Locator.IsInside(sampleLocation) && distance < maxDistance)
+    if (RayAlignedSampling)
+      Locator.ClampPoint(sampleLocation);
+    while (RayAlignedSampling ? sampleIndex < endIndex
+                              : (Locator.IsInside(sampleLocation) && distance < maxDistance))
     {
       viskores::Float32 mint =
         viskores::Min(parametric[0], viskores::Min(parametric[1], parametric[2]));
@@ -359,8 +388,17 @@ public:
         break;
 
       //advance
-      distance += SampleDistance;
-      sampleLocation = sampleLocation + SampleDistance * rayDir;
+      if (RayAlignedSampling)
+      {
+        distance = (++sampleIndex) * SampleDistance;
+        sampleLocation = rayOrigin + distance * rayDir;
+        Locator.ClampPoint(sampleLocation);
+      }
+      else
+      {
+        distance += SampleDistance;
+        sampleLocation = sampleLocation + SampleDistance * rayDir;
+      }
 
       parametric = (sampleLocation - bottomLeft) * invSpacing;
     }
@@ -394,6 +432,7 @@ private:
   viskores::Float32 InverseDeltaScalar;
   LocatorType Locator;
   viskores::Float32 MeshEpsilon;
+  bool RayAlignedSampling;
 
 public:
   VISKORES_CONT
@@ -403,6 +442,7 @@ public:
                    const viskores::Float32& sampleDistance,
                    const LocatorType& locator,
                    const viskores::Float32& meshEpsilon,
+                   bool rayAlignedSampling,
                    viskores::cont::Token& token)
     : ColorMap(colorMap.PrepareForInput(DeviceAdapterTag(), token))
     , MinScalar(minScalar)
@@ -410,6 +450,7 @@ public:
     , InverseDeltaScalar(minScalar)
     , Locator(locator)
     , MeshEpsilon(meshEpsilon)
+    , RayAlignedSampling(rayAlignedSampling)
   {
     ColorMapSize = colorMap.GetNumberOfValues() - 1;
     if ((maxScalar - minScalar) != 0.f)
@@ -447,12 +488,22 @@ public:
     //get the initial sample position;
     viskores::Vec3f_32 sampleLocation;
     // find the distance to the first sample
-    viskores::Float32 distance = minDistance + MeshEpsilon;
+    const auto endIndex =
+      viskores::rendering::internal::volume::LatticeIndex(maxDistance, SampleDistance);
+    viskores::Float32 sampleIndex =
+      viskores::rendering::internal::volume::LatticeIndex(minDistance, SampleDistance);
+    if (RayAlignedSampling && (!viskores::IsFinite(sampleIndex) || endIndex >= 16777216.f))
+    {
+      this->RaiseError("Sample spacing is too small for the ray distance");
+      return;
+    }
+    viskores::Float32 distance =
+      RayAlignedSampling ? sampleIndex * SampleDistance : minDistance + MeshEpsilon;
     sampleLocation = rayOrigin + distance * rayDir;
     // since the calculations are slightly different, we could hit an
     // edge case where the first sample location may not be in the data set.
     // Thus, advance to the next sample location
-    while (!Locator.IsInside(sampleLocation) && distance < maxDistance)
+    while (!RayAlignedSampling && !Locator.IsInside(sampleLocation) && distance < maxDistance)
     {
       distance += SampleDistance;
       sampleLocation = rayOrigin + distance * rayDir;
@@ -476,7 +527,10 @@ public:
     viskores::Id3 cell(0, 0, 0);
     viskores::Vec3f_32 invSpacing(0.f, 0.f, 0.f);
 
-    while (Locator.IsInside(sampleLocation) && distance < maxDistance)
+    if (RayAlignedSampling)
+      Locator.ClampPoint(sampleLocation);
+    while (RayAlignedSampling ? sampleIndex < endIndex
+                              : (Locator.IsInside(sampleLocation) && distance < maxDistance))
     {
       viskores::Float32 mint =
         viskores::Min(parametric[0], viskores::Min(parametric[1], parametric[2]));
@@ -516,8 +570,17 @@ public:
         break;
 
       //advance
-      distance += SampleDistance;
-      sampleLocation = sampleLocation + SampleDistance * rayDir;
+      if (RayAlignedSampling)
+      {
+        distance = (++sampleIndex) * SampleDistance;
+        sampleLocation = rayOrigin + distance * rayDir;
+        Locator.ClampPoint(sampleLocation);
+      }
+      else
+      {
+        distance += SampleDistance;
+        sampleLocation = sampleLocation + SampleDistance * rayDir;
+      }
 
       parametric = (sampleLocation - bottomLeft) * invSpacing;
     }
@@ -547,9 +610,12 @@ class CalcRayStart : public viskores::worklet::WorkletMapField
   viskores::Float32 Ymax;
   viskores::Float32 Zmax;
 
+  bool RayAligned;
+
 public:
   VISKORES_CONT
-  explicit CalcRayStart(const viskores::Bounds boundingBox)
+  explicit CalcRayStart(const viskores::Bounds boundingBox, bool rayAligned = false)
+    : RayAligned(rayAligned)
   {
     Xmin = static_cast<viskores::Float32>(boundingBox.X.Min);
     Xmax = static_cast<viskores::Float32>(boundingBox.X.Max);
@@ -568,7 +634,8 @@ public:
     return rcp((fabs(f) < 1e-8f) ? 1e-8f : f);
   }
 
-  using ControlSignature = void(FieldIn, FieldOut, FieldInOut, FieldInOut, FieldIn);
+  // The incoming minimum is the camera near plane, not an uninitialized output.
+  using ControlSignature = void(FieldIn, FieldInOut, FieldInOut, FieldInOut, FieldIn);
   using ExecutionSignature = void(_1, _2, _3, _4, _5);
   template <typename Precision>
   VISKORES_EXEC void operator()(const viskores::Vec<Precision, 3>& rayDir,
@@ -583,6 +650,17 @@ public:
     auto origx = static_cast<viskores::Float32>(rayOrigin[0]);
     auto origy = static_cast<viskores::Float32>(rayOrigin[1]);
     auto origz = static_cast<viskores::Float32>(rayOrigin[2]);
+
+    // A parallel ray on a shared face belongs to the domain whose minimum
+    // face it touches. This prevents duplicate full intervals at partition faces.
+    if (RayAligned &&
+        ((dirx == 0.f && (origx < Xmin || origx >= Xmax)) ||
+         (diry == 0.f && (origy < Ymin || origy >= Ymax)) ||
+         (dirz == 0.f && (origz < Zmin || origz >= Zmax))))
+    {
+      minDistance = -1.f;
+      return;
+    }
 
     viskores::Float32 invDirx = rcp_safe(dirx);
     viskores::Float32 invDiry = rcp_safe(diry);
@@ -686,7 +764,7 @@ void VolumeRendererStructured::RenderOnDevice(viskores::rendering::raytracing::R
 
   viskores::cont::Timer timer{ Device() };
   timer.Start();
-  invoke(CalcRayStart{ this->SpatialExtent },
+  invoke(CalcRayStart{ this->SpatialExtent, this->UseRayAlignedSampling },
          rays.Dir,
          rays.MinDistance,
          rays.Distance,
@@ -724,6 +802,7 @@ void VolumeRendererStructured::RenderOnDevice(viskores::rendering::raytracing::R
                                                        SampleDistance,
                                                        locator,
                                                        meshEpsilon,
+                                                       this->UseRayAlignedSampling,
                                                        token);
       invoke(sampler,
              rays.Dir,
@@ -742,6 +821,7 @@ void VolumeRendererStructured::RenderOnDevice(viskores::rendering::raytracing::R
                                                                 SampleDistance,
                                                                 locator,
                                                                 meshEpsilon,
+                                                                this->UseRayAlignedSampling,
                                                                 token);
       invoke(sampler,
              rays.Dir,
@@ -771,6 +851,7 @@ void VolumeRendererStructured::RenderOnDevice(viskores::rendering::raytracing::R
                                                            SampleDistance,
                                                            locator,
                                                            meshEpsilon,
+                                                           this->UseRayAlignedSampling,
                                                            token);
       invoke(sampler,
              rays.Dir,
@@ -789,6 +870,7 @@ void VolumeRendererStructured::RenderOnDevice(viskores::rendering::raytracing::R
         SampleDistance,
         locator,
         meshEpsilon,
+        this->UseRayAlignedSampling,
         token);
       invoke(sampler,
              rays.Dir,
@@ -812,6 +894,11 @@ void VolumeRendererStructured::SetSampleDistance(const viskores::Float32& distan
   if (distance <= 0.f)
     throw viskores::cont::ErrorBadValue("Sample distance must be positive.");
   SampleDistance = distance;
+}
+
+void VolumeRendererStructured::SetUseRayAlignedSampling(bool enabled)
+{
+  this->UseRayAlignedSampling = enabled;
 }
 }
 }

@@ -15,6 +15,7 @@
 
 #include <viskores/worklet/DispatcherMapField.h>
 #include <viskores/worklet/WorkletMapField.h>
+#include <type_traits>
 
 namespace viskores
 {
@@ -37,6 +38,41 @@ VISKORES_EXEC inline bool IntersectAABB(const BVHPortalType& bvh,
   viskores::Vec4f_32 first4 = bvh.Get(currentNode);
   viskores::Vec4f_32 second4 = bvh.Get(currentNode + 1);
   viskores::Vec4f_32 third4 = bvh.Get(currentNode + 2);
+
+  if constexpr (std::is_same<Precision, viskores::Float64>::value)
+  {
+    const viskores::Vec<Precision, 3> low[2] = { { first4[0], first4[1], first4[2] },
+                                                 { second4[2], second4[3], third4[0] } };
+    const viskores::Vec<Precision, 3> high[2] = { { first4[3], second4[0], second4[1] },
+                                                  { third4[1], third4[2], third4[3] } };
+    Precision near[2] = { minDistance, minDistance }, far[2] = { closestDistance, closestDistance };
+    for (int child = 0; child < 2; ++child)
+      for (int axis = 0; axis < 3; ++axis)
+      {
+        // A zero reciprocal marks an exactly parallel ray. In this case
+        // originDir stores the origin itself, avoiding 0*infinity and the
+        // directional bias introduced by replacing zero with a small epsilon.
+        if (invDir[axis] == 0.)
+        {
+          if (originDir[axis] < low[child][axis] || originDir[axis] > high[child][axis])
+          {
+            near[child] = viskores::Infinity<Precision>();
+            far[child] = -viskores::Infinity<Precision>();
+            break;
+          }
+        }
+        else
+        {
+          const auto a = low[child][axis] * invDir[axis] - originDir[axis];
+          const auto b = high[child][axis] * invDir[axis] - originDir[axis];
+          near[child] = viskores::Max(near[child], viskores::Min(a, b));
+          far[child] = viskores::Min(far[child], viskores::Max(a, b));
+        }
+      }
+    hitLeftChild = far[0] >= near[0];
+    hitRightChild = far[1] >= near[1];
+    return near[0] > near[1];
+  }
 
   Precision xmin0 = first4[0] * invDir[0] - originDir[0];
   Precision ymin0 = first4[1] * invDir[1] - originDir[1];
@@ -149,6 +185,12 @@ public:
       todo[stackptr] = barrier;
 
       viskores::Vec<Precision, 3> originDir = origin * invDir;
+      if constexpr (std::is_same<Precision, viskores::Float64>::value)
+        for (int axis = 0; axis < 3; ++axis)
+        {
+          invDir[axis] = dir[axis] == 0. ? 0. : 1. / dir[axis];
+          originDir[axis] = dir[axis] == 0. ? origin[axis] : origin[axis] * invDir[axis];
+        }
 
       while (currentNode != END_FLAG)
       {
