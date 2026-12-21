@@ -30,6 +30,11 @@ struct ANARI_LIBRARY_VISKORES_EXPORT ViskoresDevice : public helium::BaseDevice
   // Data Arrays //////////////////////////////////////////////////////////////
 
   void* mapArray(ANARIArray) override;
+  void setParameter(ANARIObject object,
+                    const char* name,
+                    ANARIDataType type,
+                    const void* value) override;
+  bool initializeMPI(const void* communicator);
   void unmapArray(ANARIArray) override;
 
   // API Objects //////////////////////////////////////////////////////////////

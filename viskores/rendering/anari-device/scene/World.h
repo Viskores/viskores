@@ -19,7 +19,7 @@ namespace viskores_device
 
 struct World : public Object
 {
-  World(ViskoresDeviceGlobalState* s);
+  World(ViskoresDeviceGlobalState* s, std::uint64_t distributedId);
   ~World() override;
 
   bool getProperty(const std::string_view& name,
@@ -44,8 +44,10 @@ struct World : public Object
   }
 
   viskores::Bounds bounds() const;
+  std::uint64_t distributedId() const { return this->m_distributedId; }
 
 private:
+  const std::uint64_t m_distributedId;
   helium::ChangeObserverPtr<ObjectArray> m_zeroSurfaceData;
   helium::ChangeObserverPtr<ObjectArray> m_zeroVolumeData;
 

@@ -15,8 +15,9 @@
 namespace viskores_device
 {
 
-World::World(ViskoresDeviceGlobalState* s)
+World::World(ViskoresDeviceGlobalState* s, std::uint64_t distributedId)
   : Object(ANARI_WORLD, s)
+  , m_distributedId(distributedId)
   , m_zeroSurfaceData(this)
   , m_zeroVolumeData(this)
   , m_instanceData(this)

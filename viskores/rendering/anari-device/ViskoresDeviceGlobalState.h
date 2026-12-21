@@ -16,6 +16,8 @@
 #include "helium/BaseGlobalDeviceState.h"
 // std
 #include <atomic>
+#include <cstdint>
+#include <memory>
 #include <mutex>
 
 namespace viskores_device
@@ -43,12 +45,24 @@ struct ViskoresDeviceGlobalState : public helium::BaseGlobalDeviceState
     std::atomic<size_t> unknown{ 0 };
   } objectCounts;
 
+  // Public frame/world identities are independent of rank-local scene objects.
+  bool mpiDevice{ false };
+  std::uint64_t nextFrameId{ 0 };
+  std::uint64_t nextWorldId{ 0 };
+#ifdef VISKORES_ENABLE_MPI
+  struct MPIState;
+  std::unique_ptr<MPIState> mpiState;
+  void* mpiCommunicator();
+  static bool mpiCallsAllowed();
+#endif
+
   RenderingSemaphore renderingSemaphore;
   Frame* currentFrame{ nullptr };
 
   // Helper methods //
 
   ViskoresDeviceGlobalState(ANARIDevice d);
+  ~ViskoresDeviceGlobalState() override;
   void waitOnCurrentFrame() const;
 };
 

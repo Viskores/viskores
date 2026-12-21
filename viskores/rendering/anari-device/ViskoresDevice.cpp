@@ -48,6 +48,60 @@ inline HANDLE_T createObjectForAPI(ViskoresDeviceGlobalState* s, Args&&... args)
 // /////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////
 
+bool ViskoresDevice::initializeMPI(const void* communicator)
+{
+#ifdef VISKORES_ENABLE_MPI
+  if (!this->deviceState()->mpiCallsAllowed())
+  {
+    reportMessage(ANARI_SEVERITY_ERROR, "MPI device creation requires active MPI on a permitted thread");
+    return false;
+  }
+  MPI_Comm requested = communicator ? *static_cast<const MPI_Comm*>(communicator) : MPI_COMM_WORLD;
+  if (requested == MPI_COMM_NULL)
+  {
+    reportMessage(ANARI_SEVERITY_ERROR, "MPI device requires a non-null communicator");
+    return false;
+  }
+  int intercommunicator = 0;
+  MPI_Comm_test_inter(requested, &intercommunicator);
+  if (intercommunicator)
+  {
+    reportMessage(ANARI_SEVERITY_ERROR, "MPI devices require an intracommunicator");
+    return false;
+  }
+  if (MPI_Comm_dup(requested, static_cast<MPI_Comm*>(this->deviceState()->mpiCommunicator())) != MPI_SUCCESS)
+    return false;
+  this->deviceState()->mpiDevice = true;
+  return true;
+#else
+  (void)communicator;
+  reportMessage(ANARI_SEVERITY_ERROR, "MPI device requires an MPI-enabled Viskores build");
+  return false;
+#endif
+}
+
+void ViskoresDevice::setParameter(ANARIObject object,
+                                  const char* name,
+                                  ANARIDataType type,
+                                  const void* value)
+{
+#ifdef VISKORES_ENABLE_MPI
+  if (this->deviceState()->mpiDevice && object && !handleIsDevice(object) &&
+      reinterpret_cast<helium::BaseObject*>(object)->type() == ANARI_FRAME &&
+      std::string_view(name) == "mpiCommunicator" && type == ANARI_VOID_POINTER)
+  {
+    value = reinterpret_cast<Frame*>(object)->captureMPICommunicator(value);
+  }
+#endif
+  if (this->deviceState()->mpiDevice && handleIsDevice(object) &&
+      std::string_view(name) == "viskores.mpiCommunicator")
+  {
+    reportMessage(ANARI_SEVERITY_ERROR, "viskores.mpiCommunicator is a device initializer");
+    return;
+  }
+  helium::BaseDevice::setParameter(object, name, type, value);
+}
+
 // Data Arrays ////////////////////////////////////////////////////////////////
 
 void* ViskoresDevice::mapArray(ANARIArray a)
@@ -135,8 +189,15 @@ ANARICamera ViskoresDevice::newCamera(const char* subtype)
 
 ANARIFrame ViskoresDevice::newFrame()
 {
+#ifdef VISKORES_ENABLE_MPI
+  if (this->deviceState()->mpiDevice && !this->deviceState()->mpiCallsAllowed())
+  {
+    reportMessage(ANARI_SEVERITY_ERROR, "MPI frame creation requires active MPI on a permitted thread");
+    return nullptr;
+  }
+#endif
   initDevice();
-  return createObjectForAPI<Frame, ANARIFrame>(deviceState());
+  return createObjectForAPI<Frame, ANARIFrame>(deviceState(), deviceState()->nextFrameId++);
 }
 
 ANARIGeometry ViskoresDevice::newGeometry(const char* subtype)
@@ -201,8 +262,15 @@ ANARIVolume ViskoresDevice::newVolume(const char* subtype)
 
 ANARIWorld ViskoresDevice::newWorld()
 {
+#ifdef VISKORES_ENABLE_MPI
+  if (this->deviceState()->mpiDevice && !this->deviceState()->mpiCallsAllowed())
+  {
+    reportMessage(ANARI_SEVERITY_ERROR, "MPI world creation requires active MPI on a permitted thread");
+    return nullptr;
+  }
+#endif
   initDevice();
-  return createObjectForAPI<World, ANARIWorld>(deviceState());
+  return createObjectForAPI<World, ANARIWorld>(deviceState(), deviceState()->nextWorldId++);
 }
 
 // Query functions ////////////////////////////////////////////////////////////
@@ -233,6 +301,23 @@ const void* ViskoresDevice::getObjectInfo(ANARIDataType objectType,
                                           const char* infoName,
                                           ANARIDataType infoType)
 {
+  if (this->deviceState()->mpiDevice && objectType == ANARI_DEVICE &&
+      std::string_view(infoName) == "parameter" && infoType == ANARI_PARAMETER_LIST)
+  {
+    static const auto parameters = []
+    {
+      std::vector<ANARIParameter> result;
+      auto original = static_cast<const ANARIParameter*>(viskores_device::query_object_info(
+        ANARI_DEVICE, "default", "parameter", ANARI_PARAMETER_LIST));
+      if (original)
+        for (; original->name; ++original)
+          result.push_back(*original);
+      result.push_back({ "viskores.mpiCommunicator", ANARI_VOID_POINTER });
+      result.push_back({ nullptr, ANARI_UNKNOWN });
+      return result;
+    }();
+    return parameters.data();
+  }
   if (objectType == ANARI_SPATIAL_FIELD && objectSubtype &&
       std::string_view(objectSubtype) == "viskores.structuredRectilinear")
     objectSubtype = "viskores_structuredRectilinear";
@@ -249,6 +334,19 @@ const void* ViskoresDevice::getParameterInfo(ANARIDataType objectType,
   if (objectType == ANARI_SPATIAL_FIELD && objectSubtype &&
       std::string_view(objectSubtype) == "viskores.structuredRectilinear")
     objectSubtype = "viskores_structuredRectilinear";
+  if (this->deviceState()->mpiDevice && objectType == ANARI_DEVICE &&
+      std::string_view(parameterName) == "viskores.mpiCommunicator" &&
+      parameterType == ANARI_VOID_POINTER)
+  {
+    static const bool yes = true, no = false;
+    if (std::string_view(infoName) == "initializer" && infoType == ANARI_BOOL)
+      return &yes;
+    if (std::string_view(infoName) == "required" && infoType == ANARI_BOOL)
+      return &no;
+    if (std::string_view(infoName) == "description" && infoType == ANARI_STRING)
+      return "Pointer to an MPI_Comm, duplicated during collective MPI device creation. Defaults to MPI_COMM_WORLD.";
+    return nullptr;
+  }
   return viskores_device::query_param_info(
     objectType, objectSubtype, parameterName, parameterType, infoName, infoType);
 }

@@ -1170,26 +1170,25 @@ static bool is_ready(const std::future<R>& f)
 // Frame definitions //////////////////////////////////////////////////////////
 
 #ifdef VISKORES_ENABLE_MPI
-bool Frame::compositeOpaqueMPI(bool localError)
+const void* Frame::captureMPICommunicator(const void* pointer)
 {
-  int initialized = 0, threadLevel = MPI_THREAD_SINGLE, mainThread = 0;
-  MPI_Initialized(&initialized);
-  if (!initialized)
+  this->m_parameterCommunicator = pointer ? *static_cast<const MPI_Comm*>(pointer) : MPI_COMM_WORLD;
+  ++this->m_parameterCommunicatorRevision;
+  // Helium compares VOID_POINTER values by address, which stays the same here.
+  this->markParameterChanged();
+  return &this->m_parameterCommunicator;
+}
+
+bool Frame::prepareMPICommunicator()
+{
+  if (!ViskoresDeviceGlobalState::mpiCallsAllowed())
   {
     this->m_mpiError = true;
-    reportMessage(ANARI_SEVERITY_ERROR, "Initialize MPI before rendering an MPI frame");
+    reportMessage(ANARI_SEVERITY_ERROR, "MPI frames require active MPI on a permitted thread");
     return false;
   }
-  MPI_Query_thread(&threadLevel);
-  MPI_Is_thread_main(&mainThread);
-  if (threadLevel < MPI_THREAD_FUNNELED || !mainThread)
-  {
-    this->m_mpiError = true;
-    reportMessage(ANARI_SEVERITY_ERROR,
-                  "MPI frames require MPI_THREAD_FUNNELED and the MPI main thread");
-    return false;
-  }
-  if (this->m_communicator == MPI_COMM_NULL)
+  const bool standardMode = this->deviceState()->mpiDevice;
+  if (this->m_communicator == MPI_COMM_NULL || (standardMode && this->m_communicatorDirty))
   {
     if (this->m_requestedCommunicator == MPI_COMM_NULL)
     {
@@ -1197,10 +1196,56 @@ bool Frame::compositeOpaqueMPI(bool localError)
       reportMessage(ANARI_SEVERITY_ERROR, "An MPI frame requires a non-null communicator");
       return false;
     }
-    MPI_Comm_dup(this->m_requestedCommunicator, &this->m_communicator);
+    int intercommunicator = 0;
+    MPI_Comm_test_inter(this->m_requestedCommunicator, &intercommunicator);
+    if (intercommunicator)
+    {
+      this->m_mpiError = true;
+      reportMessage(ANARI_SEVERITY_ERROR, "MPI frames require an intracommunicator");
+      return false;
+    }
+    if (standardMode)
+    {
+      // Membership checks are local: never enter a collective on absent ranks.
+      MPI_Group frameGroup, deviceGroup, commonGroup;
+      MPI_Comm_group(this->m_requestedCommunicator, &frameGroup);
+      MPI_Comm_group(*static_cast<MPI_Comm*>(this->deviceState()->mpiCommunicator()), &deviceGroup);
+      int size = 0, commonSize = 0;
+      MPI_Group_size(frameGroup, &size);
+      MPI_Group_intersection(frameGroup, deviceGroup, &commonGroup);
+      MPI_Group_size(commonGroup, &commonSize);
+      MPI_Group_free(&commonGroup);
+      MPI_Group_free(&frameGroup);
+      MPI_Group_free(&deviceGroup);
+      if (commonSize != size)
+      {
+        this->m_mpiError = true;
+        reportMessage(ANARI_SEVERITY_ERROR, "Frame communicator must be contained in the device communicator");
+        return false;
+      }
+    }
+    MPI_Comm replacement = MPI_COMM_NULL;
+    if (MPI_Comm_dup(this->m_requestedCommunicator, &replacement) != MPI_SUCCESS)
+    {
+      this->m_mpiError = true;
+      return false;
+    }
+    if (this->m_communicator != MPI_COMM_NULL)
+      MPI_Comm_free(&this->m_communicator);
+    this->m_communicator = replacement;
     this->m_originalCommunicator = this->m_requestedCommunicator;
+    this->m_communicatorDirty = false;
+    this->m_amrCache->Ready = false;
   }
-  localError = localError || this->m_originalCommunicator != this->m_requestedCommunicator;
+  return true;
+}
+
+bool Frame::compositeOpaqueMPI(bool localError)
+{
+  if (!this->prepareMPICommunicator())
+    return false;
+  localError = localError || this->m_mpiOptOut ||
+    this->m_originalCommunicator != this->m_requestedCommunicator;
   int ranks = 1;
   MPI_Comm_rank(this->m_communicator, &this->m_mpiRank);
   MPI_Comm_size(this->m_communicator, &ranks);
@@ -1209,11 +1254,14 @@ bool Frame::compositeOpaqueMPI(bool localError)
   unsigned long long parameters[] = { this->m_frameData.size[0],
                                       this->m_frameData.size[1],
                                       static_cast<unsigned long long>(this->m_colorType),
-                                      static_cast<unsigned long long>(this->m_depthType) };
-  unsigned long long low[4], high[4];
-  MPI_Allreduce(parameters, low, 4, MPI_UNSIGNED_LONG_LONG, MPI_MIN, this->m_communicator);
-  MPI_Allreduce(parameters, high, 4, MPI_UNSIGNED_LONG_LONG, MPI_MAX, this->m_communicator);
-  for (int i = 0; i < 4; ++i)
+                                      static_cast<unsigned long long>(this->m_depthType),
+                                      this->deviceState()->mpiDevice ? this->m_distributedId : 0,
+                                      this->deviceState()->mpiDevice && this->m_world
+                                        ? this->m_world->distributedId() : 0 };
+  unsigned long long low[6], high[6];
+  MPI_Allreduce(parameters, low, 6, MPI_UNSIGNED_LONG_LONG, MPI_MIN, this->m_communicator);
+  MPI_Allreduce(parameters, high, 6, MPI_UNSIGNED_LONG_LONG, MPI_MAX, this->m_communicator);
+  for (int i = 0; i < 6; ++i)
     localError = localError || low[i] != high[i];
   const auto pixels =
     static_cast<std::size_t>(this->m_frameData.size[0]) * this->m_frameData.size[1];
@@ -1570,8 +1618,9 @@ bool Frame::compositeVolumesMPI(const std::vector<InstancedVolume>& volumes)
 
 #endif
 
-Frame::Frame(ViskoresDeviceGlobalState* s)
+Frame::Frame(ViskoresDeviceGlobalState* s, std::uint64_t distributedId)
   : helium::BaseFrame(s)
+  , m_distributedId(distributedId)
   , m_amrCache(new AMRCoverageCache)
 {
 }
@@ -1580,9 +1629,7 @@ Frame::~Frame()
 {
   wait();
 #ifdef VISKORES_ENABLE_MPI
-  int finalized = 0;
-  MPI_Finalized(&finalized);
-  if (!finalized && this->m_communicator != MPI_COMM_NULL)
+  if (this->m_communicator != MPI_COMM_NULL && ViskoresDeviceGlobalState::mpiCallsAllowed())
     MPI_Comm_free(&this->m_communicator);
 #endif
   deviceState()->objectCounts.frames--;
@@ -1600,12 +1647,23 @@ ViskoresDeviceGlobalState* Frame::deviceState() const
 
 void Frame::commitParameters()
 {
-  this->m_mpiEnabled = getParam<bool>("viskores.mpi", false);
+  const bool standardMode = this->deviceState()->mpiDevice;
+  this->m_mpiOptOut = standardMode && !getParam<bool>("viskores.mpi", true);
+  if (this->m_mpiOptOut)
+    reportMessage(ANARI_SEVERITY_ERROR, "MPI device frames cannot disable MPI rendering");
+  this->m_mpiEnabled = standardMode || getParam<bool>("viskores.mpi", false);
 #ifdef VISKORES_ENABLE_MPI
   if (this->m_mpiEnabled)
   {
     auto pointer = getParam<void*>("mpiCommunicator", nullptr);
     this->m_requestedCommunicator = pointer ? *static_cast<MPI_Comm*>(pointer) : MPI_COMM_WORLD;
+    if (standardMode)
+    {
+      const auto revision = pointer ? this->m_parameterCommunicatorRevision : 0;
+      this->m_communicatorDirty = this->m_communicatorDirty ||
+        revision != this->m_committedCommunicatorRevision;
+      this->m_committedCommunicatorRevision = revision;
+    }
   }
 #endif
   m_renderer = getParamObject<Renderer>("renderer");
