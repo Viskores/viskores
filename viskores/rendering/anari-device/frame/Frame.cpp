@@ -1992,9 +1992,10 @@ void Frame::wait()
   if (m_future.valid())
   {
     m_future.get();
+    if (this->deviceState()->currentFrame == this)
+      this->deviceState()->currentFrame = nullptr;
+    // Dropping the last internal reference may destroy this frame.
     this->refDec(helium::RefType::INTERNAL);
-    if (deviceState()->currentFrame == this)
-      deviceState()->currentFrame = nullptr;
   }
 }
 

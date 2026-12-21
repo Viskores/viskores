@@ -87,6 +87,9 @@ struct ANARI_LIBRARY_VISKORES_EXPORT ViskoresDevice : public helium::BaseDevice
 
   // Object + Parameter Lifetime Management ///////////////////////////////////
 
+  void retain(ANARIObject object) override;
+  void release(ANARIObject object) override;
+
   int getProperty(ANARIObject object,
                   const char* name,
                   ANARIDataType type,
@@ -114,6 +117,14 @@ struct ANARI_LIBRARY_VISKORES_EXPORT ViskoresDevice : public helium::BaseDevice
 private:
   ViskoresDeviceGlobalState* deviceState() const;
 
+#ifdef VISKORES_ENABLE_MPI
+  int getMPIProperty(ANARIObject object,
+                     const char* name,
+                     ANARIDataType type,
+                     void* mem,
+                     uint64_t size);
+#endif
+  std::uint64_t m_applicationReferences{ 1 };
   bool m_initialized{ false };
 };
 

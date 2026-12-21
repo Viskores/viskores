@@ -20,6 +20,8 @@
 #include "anari_library_viskores_queries.h"
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <string_view>
 #include <vector>
 #include <viskores/Version.h>
@@ -365,15 +367,184 @@ int ViskoresDevice::getProperty(ANARIObject object,
                                 uint64_t size,
                                 uint32_t mask)
 {
-  if (mask == ANARI_WAIT)
+#ifdef VISKORES_ENABLE_MPI
+  if (this->deviceState()->mpiDevice && object && !this->handleIsDevice(object))
   {
-    auto lock = scopeLockObject();
-    deviceState()->waitOnCurrentFrame();
+    const auto objectType = reinterpret_cast<helium::BaseObject*>(object)->type();
+    if (objectType == ANARI_FRAME || objectType == ANARI_WORLD)
+    {
+      if ((mask & ANARI_WAIT) != 0)
+        return this->getMPIProperty(object, name, type, mem, size);
+      // Global bounds cannot be refreshed locally after remote updates.
+      if (objectType == ANARI_WORLD && std::string_view(name) == "bounds")
+        return 0;
+      if (!mem || size < anari::sizeOf(type))
+        return 0;
+      return helium::BaseDevice::getProperty(object, name, type, mem, size, ANARI_NO_WAIT);
+    }
+  }
+#endif
+  if ((mask & ANARI_WAIT) != 0)
+  {
+    auto lock = this->scopeLockObject();
+    this->deviceState()->waitOnCurrentFrame();
+    mask = ANARI_WAIT;
   }
 
   return helium::BaseDevice::getProperty(object, name, type, mem, size, mask);
 }
 
+
+void ViskoresDevice::retain(ANARIObject object)
+{
+  if (this->deviceState()->mpiDevice && this->handleIsDevice(object))
+    ++this->m_applicationReferences;
+  helium::BaseDevice::retain(object);
+}
+
+void ViskoresDevice::release(ANARIObject object)
+{
+#ifdef VISKORES_ENABLE_MPI
+  if (this->deviceState()->mpiDevice && object && this->handleIsDevice(object))
+  {
+    if (this->m_applicationReferences == 1)
+    {
+      if (!ViskoresDeviceGlobalState::mpiCallsAllowed())
+      {
+        this->reportMessage(ANARI_SEVERITY_ERROR,
+                            "Final MPI device release requires active MPI on a permitted thread");
+        return;
+      }
+      // Helium's private device counter is separate from child-object references.
+      // Synchronize at the public release boundary, before delegation can delete us.
+      this->deviceState()->waitOnCurrentFrame();
+      this->deviceState()->commitBuffer.clear();
+      MPI_Barrier(*static_cast<MPI_Comm*>(this->deviceState()->mpiCommunicator()));
+    }
+    --this->m_applicationReferences;
+  }
+#endif
+  helium::BaseDevice::release(object);
+}
+
+#ifdef VISKORES_ENABLE_MPI
+int ViskoresDevice::getMPIProperty(ANARIObject object,
+                                   const char* name,
+                                   ANARIDataType type,
+                                   void* mem,
+                                   uint64_t size)
+{
+  if (!ViskoresDeviceGlobalState::mpiCallsAllowed())
+  {
+    this->reportMessage(ANARI_SEVERITY_ERROR,
+                        "MPI WAIT properties require active MPI on a permitted thread");
+    return 0;
+  }
+  auto lock = this->scopeLockObject();
+  bool prepared = true;
+  try
+  {
+    this->deviceState()->waitOnCurrentFrame();
+    this->deviceState()->commitBuffer.flush();
+  }
+  catch (const std::exception& error)
+  {
+    this->reportMessage(ANARI_SEVERITY_ERROR, "MPI property preparation failed: %s", error.what());
+    prepared = false;
+  }
+  catch (...)
+  {
+    this->reportMessage(ANARI_SEVERITY_ERROR, "MPI property preparation failed");
+    prepared = false;
+  }
+
+  const auto objectType = reinterpret_cast<helium::BaseObject*>(object)->type();
+  const bool worldQuery = objectType == ANARI_WORLD;
+  auto* world = worldQuery ? reinterpret_cast<World*>(object) : nullptr;
+  MPI_Comm communicator = *static_cast<MPI_Comm*>(this->deviceState()->mpiCommunicator());
+  std::uint64_t identity = 0;
+  if (worldQuery)
+    identity = world->distributedId();
+  else
+  {
+    auto* frame = reinterpret_cast<Frame*>(object);
+    if (!frame->prepareMPICommunicator())
+      return 0;
+    communicator = frame->mpiCommunicator();
+    identity = frame->distributedId();
+  }
+
+  const bool boundsQuery =
+    worldQuery && std::string_view(name) == "bounds" && type == ANARI_FLOAT32_BOX3;
+  // Agree identity and which reductions are needed before property dispatch.
+  // Names and output types may differ: an unavailable query still participates.
+  const unsigned long long operation[] = { static_cast<unsigned long long>(objectType),
+                                           identity,
+                                           prepared ? 1ull : 0ull,
+                                           boundsQuery ? 1ull : 0ull };
+  unsigned long long low[4], high[4];
+  MPI_Allreduce(operation, low, 4, MPI_UNSIGNED_LONG_LONG, MPI_MIN, communicator);
+  MPI_Allreduce(operation, high, 4, MPI_UNSIGNED_LONG_LONG, MPI_MAX, communicator);
+  if (low[0] != high[0] || low[1] != high[1] || low[2] == 0)
+  {
+    this->reportMessage(ANARI_SEVERITY_ERROR,
+                        "MPI property operation identity or preparation differs");
+    return 0;
+  }
+
+  if (high[3] != 0)
+  {
+    double lower[3], upper[3], globalLower[3], globalUpper[3];
+    std::fill(lower, lower + 3, std::numeric_limits<double>::infinity());
+    std::fill(upper, upper + 3, -std::numeric_limits<double>::infinity());
+    int valid = 1, allValid = 0;
+    try
+    {
+      const auto bounds = world->bounds();
+      if (bounds.IsNonEmpty())
+      {
+        const auto minimum = bounds.MinCorner();
+        const auto maximum = bounds.MaxCorner();
+        for (int axis = 0; axis < 3; ++axis)
+        {
+          lower[axis] = minimum[axis];
+          upper[axis] = maximum[axis];
+          valid = valid && std::isfinite(lower[axis]) && std::isfinite(upper[axis]);
+        }
+      }
+    }
+    catch (...)
+    {
+      valid = 0;
+    }
+    MPI_Allreduce(&valid, &allValid, 1, MPI_INT, MPI_MIN, communicator);
+    if (!allValid)
+    {
+      this->reportMessage(ANARI_SEVERITY_ERROR, "MPI world bounds preparation failed");
+      return 0;
+    }
+    MPI_Allreduce(lower, globalLower, 3, MPI_DOUBLE, MPI_MIN, communicator);
+    MPI_Allreduce(upper, globalUpper, 3, MPI_DOUBLE, MPI_MAX, communicator);
+    if (boundsQuery)
+    {
+      float output[6];
+      for (int axis = 0; axis < 3; ++axis)
+      {
+        output[axis] = static_cast<float>(globalLower[axis]);
+        output[axis + 3] = static_cast<float>(globalUpper[axis]);
+      }
+      if (!mem || size < sizeof(output))
+        return 0;
+      std::memcpy(mem, output, sizeof(output));
+      return 1;
+    }
+  }
+  if (!mem || size < anari::sizeOf(type))
+    return 0;
+  // Preparation and synchronization are complete; avoid Helium's second flush.
+  return helium::BaseDevice::getProperty(object, name, type, mem, size, ANARI_NO_WAIT);
+}
+#endif
 
 // Other ViskoresDevice definitions
 // /////////////////////////////////////////////

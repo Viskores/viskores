@@ -49,9 +49,26 @@ set_tests_properties(UnitTestANARIStructuredGhostVolume PROPERTIES RUN_SERIAL TR
 
 if (Viskores_ENABLE_MPI)
   viskores_unit_tests(MPI BACKEND serial
-    SOURCES UnitTestANARIMPIDevice.cxx UnitTestANARIMPIOpaque.cxx UnitTestANARIMPIVolume.cxx UnitTestANARIMPIHexVolume.cxx
+    SOURCES UnitTestANARIMPIExtension.cxx UnitTestANARIMPIDevice.cxx UnitTestANARIMPIOpaque.cxx UnitTestANARIMPIVolume.cxx UnitTestANARIMPIHexVolume.cxx
       UnitTestANARIMPIWarpedHexVolume.cxx UnitTestANARIMPIWedgeVolume.cxx UnitTestANARIMPIPyramidVolume.cxx UnitTestANARIMPIMixedVolume.cxx UnitTestANARIMPIGhostVolume.cxx UnitTestANARIMPIRectilinearVolume.cxx
     DEVICE_SOURCES UnitTestANARIMPITetraVolume.cxx)
+  set_tests_properties(UnitTestANARIMPIExtension_mpi PROPERTIES PROCESSORS 3 TIMEOUT 180)
+  foreach(ranks 1 2 3)
+    add_test(NAME UnitTestANARIMPIExtension_${ranks}
+      COMMAND ${MPIEXEC} ${MPIEXEC_NUMPROC_FLAG} ${ranks} ${MPIEXEC_PREFLAGS}
+        $<TARGET_FILE:UnitTests_viskores_interop_anari_testing_mpi> UnitTestANARIMPIExtension
+        --viskores-device=serial ${MPIEXEC_POSTFLAGS})
+    set_tests_properties(UnitTestANARIMPIExtension_${ranks} PROPERTIES
+      PROCESSORS ${ranks} RUN_SERIAL TRUE TIMEOUT 180 SKIP_RETURN_CODE 255)
+  endforeach()
+  foreach(threadMode single serialized multiple)
+    add_test(NAME UnitTestANARIMPIExtension_${threadMode}
+      COMMAND ${MPIEXEC} ${MPIEXEC_NUMPROC_FLAG} 2 ${MPIEXEC_PREFLAGS}
+        $<TARGET_FILE:UnitTests_viskores_interop_anari_testing_mpi> UnitTestANARIMPIExtension
+        --mpi-${threadMode} --viskores-device=serial ${MPIEXEC_POSTFLAGS})
+    set_tests_properties(UnitTestANARIMPIExtension_${threadMode} PROPERTIES
+      PROCESSORS 2 RUN_SERIAL TRUE TIMEOUT 180 SKIP_RETURN_CODE 255)
+  endforeach()
   add_test(NAME UnitTestANARIMPIDeviceLifecycle
     COMMAND $<TARGET_FILE:UnitTests_viskores_interop_anari_testing> UnitTestANARIMPIDevice
       --mpi-lifecycle --viskores-device=serial)

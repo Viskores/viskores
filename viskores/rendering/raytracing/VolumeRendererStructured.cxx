@@ -46,15 +46,16 @@ class LocatorAdapterBase
 private:
 public:
   VISKORES_EXEC
-  inline bool IsInside(const viskores::Vec3f_32& point) const
+  inline bool IsInside(const viskores::Vec3f& point) const
   {
     return static_cast<const Derived*>(this)->Locator.IsInside(point);
   }
 
   // A canonical lattice endpoint can round just outside the geometric bounds.
   // Evaluate that accepted sample at the boundary, matching native-cell tracing.
+  // Keep coordinate precision so narrowing cannot move it outside again.
   VISKORES_EXEC
-  inline void ClampPoint(viskores::Vec3f_32& point) const
+  inline void ClampPoint(viskores::Vec3f& point) const
   {
     const auto& coordinates = static_cast<const Derived*>(this)->Coordinates;
     const auto lower = coordinates.Get(0);
@@ -66,7 +67,7 @@ public:
   // Assumes point inside the data set
   VISKORES_EXEC
   inline void LocateCell(viskores::Id3& cell,
-                         const viskores::Vec3f_32& point,
+                         const viskores::Vec3f& point,
                          viskores::Vec3f_32& invSpacing,
                          viskores::Vec3f& parametric) const
   {
@@ -125,7 +126,7 @@ private:
 
   VISKORES_EXEC
   inline void ComputeInvSpacing(viskores::Id3& cell,
-                                const viskores::Vec3f_32&,
+                                const viskores::Vec3f&,
                                 viskores::Vec3f_32& invSpacing,
                                 viskores::Vec3f) const
   {
@@ -174,7 +175,7 @@ private:
 
   VISKORES_EXEC
   inline void ComputeInvSpacing(viskores::Id3&,
-                                const viskores::Vec3f_32&,
+                                const viskores::Vec3f&,
                                 viskores::Vec3f_32& invSpacing,
                                 viskores::Vec3f&) const
   {
@@ -271,7 +272,7 @@ public:
     }
 
     //get the initial sample position;
-    viskores::Vec3f_32 sampleLocation;
+    viskores::Vec3f sampleLocation;
     // find the distance to the first sample
     const auto endIndex =
       viskores::rendering::internal::volume::LatticeIndex(maxDistance, SampleDistance);
@@ -486,7 +487,7 @@ public:
     }
 
     //get the initial sample position;
-    viskores::Vec3f_32 sampleLocation;
+    viskores::Vec3f sampleLocation;
     // find the distance to the first sample
     const auto endIndex =
       viskores::rendering::internal::volume::LatticeIndex(maxDistance, SampleDistance);

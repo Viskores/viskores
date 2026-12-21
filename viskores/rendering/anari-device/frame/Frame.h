@@ -41,6 +41,7 @@ struct Frame : public helium::BaseFrame
 #ifdef VISKORES_ENABLE_MPI
   const void* captureMPICommunicator(const void* pointer);
   bool prepareMPICommunicator();
+  MPI_Comm mpiCommunicator() const { return this->m_communicator; }
 #endif
 
   ViskoresDeviceGlobalState* deviceState() const;
