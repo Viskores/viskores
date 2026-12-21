@@ -1,6 +1,13 @@
 #!/usr/bin/env python3
-# The contents of this file are covered by the Viskores license. See LICENSE.txt.
-# Contributors agree to DCO 1.1 as stated in DCO.txt.
+
+##============================================================================
+##  The contents of this file are covered by the Viskores license. See
+##  LICENSE.txt for details.
+##
+##  By contributing to this file, all contributors agree to the Developer
+##  Certificate of Origin Version 1.1 (DCO 1.1) as stated in DCO.txt.
+##============================================================================
+
 """Run pinned Ascent cases through native VTK-h and the acceptance ANARI hook.
 
 The Ascent build must contain the accompanying acceptance.patch and renderer
