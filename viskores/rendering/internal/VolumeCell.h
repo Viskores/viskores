@@ -6,12 +6,12 @@
 //  Certificate of Origin Version 1.1 (DCO 1.1) as stated in DCO.txt.
 //============================================================================
 #pragma once
+#include <limits>
 #include <viskores/CellShape.h>
 #include <viskores/Math.h>
-#include <limits>
 #include <viskores/rendering/internal/Hexahedron.h>
-#include <viskores/rendering/internal/Wedge.h>
 #include <viskores/rendering/internal/Pyramid.h>
+#include <viskores/rendering/internal/Wedge.h>
 
 namespace viskores
 {

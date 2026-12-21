@@ -8,19 +8,19 @@
 
 #include "UnstructuredField.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <map>
-#include <array>
 #include <stdexcept>
 #include <vector>
 #include <viskores/cont/ArrayCopy.h>
-#include <viskores/cont/CellSetSingleType.h>
 #include <viskores/cont/CellSetExplicit.h>
-#include <viskores/rendering/internal/VolumeCell.h>
+#include <viskores/cont/CellSetSingleType.h>
 #include <viskores/rendering/internal/Hexahedron.h>
-#include <viskores/rendering/internal/Wedge.h>
 #include <viskores/rendering/internal/Pyramid.h>
+#include <viskores/rendering/internal/VolumeCell.h>
+#include <viskores/rendering/internal/Wedge.h>
 
 namespace viskores_device
 {

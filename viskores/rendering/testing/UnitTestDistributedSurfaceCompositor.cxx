@@ -38,7 +38,8 @@ viskores::cont::DataSet MakeTriangle(viskores::Float32 z)
   return dataSet;
 }
 
-void RenderLocalPartition(viskores::Id rank, viskores::rendering::CanvasRayTracer& canvas,
+void RenderLocalPartition(viskores::Id rank,
+                          viskores::rendering::CanvasRayTracer& canvas,
                           const viskores::rendering::Camera& camera)
 {
   // Rank zero owns the farther triangle, rank one the nearer triangle, and
@@ -47,9 +48,8 @@ void RenderLocalPartition(viskores::Id rank, viskores::rendering::CanvasRayTrace
     return;
 
   const viskores::Float32 z = rank == 0 ? 0.f : 1.f;
-  const viskores::rendering::Color color = rank == 0
-    ? viskores::rendering::Color(1.f, 0.f, 0.f)
-    : viskores::rendering::Color(0.f, 1.f, 0.f);
+  const viskores::rendering::Color color = rank == 0 ? viskores::rendering::Color(1.f, 0.f, 0.f)
+                                                     : viskores::rendering::Color(0.f, 1.f, 0.f);
   viskores::rendering::Actor actor(MakeTriangle(z), "coords", "value", color);
   viskores::rendering::MapperRayTracer mapper;
   mapper.SetShadingOn(false);
@@ -73,12 +73,9 @@ void DistributedSurfaceCompositorTest()
 
   // This all-gather is intentionally image-sized: it provides a simple
   // correctness prototype before choosing a scalable communication scheme.
-  std::vector<viskores::Float32> localDistances(
-    static_cast<std::size_t>(ImageSize * ImageSize));
-  std::vector<viskores::Float32> localDepths(
-    static_cast<std::size_t>(ImageSize * ImageSize));
-  std::vector<viskores::Float32> localColors(
-    static_cast<std::size_t>(ImageSize * ImageSize * 4));
+  std::vector<viskores::Float32> localDistances(static_cast<std::size_t>(ImageSize * ImageSize));
+  std::vector<viskores::Float32> localDepths(static_cast<std::size_t>(ImageSize * ImageSize));
+  std::vector<viskores::Float32> localColors(static_cast<std::size_t>(ImageSize * ImageSize * 4));
   const auto distancePortal = localCanvas.GetDistancesToCamera().ReadPortal();
   const auto depthPortal = localCanvas.GetDepthBuffer().ReadPortal();
   const auto colorPortal = localCanvas.GetColorBuffer().ReadPortal();
@@ -109,8 +106,8 @@ void DistributedSurfaceCompositorTest()
     viskores::Id winner = -1;
     for (viskores::Id rank = 0; rank < comm.size(); ++rank)
     {
-      const auto distance = gatheredDistances[static_cast<std::size_t>(rank)]
-        [static_cast<std::size_t>(pixel)];
+      const auto distance =
+        gatheredDistances[static_cast<std::size_t>(rank)][static_cast<std::size_t>(pixel)];
       // Strict comparison makes equal-distance ties deterministic: the
       // lowest rank wins because ranks are visited in ascending order.
       if (std::isfinite(distance) && distance < nearest)
@@ -152,9 +149,9 @@ void DistributedSurfaceCompositorTest()
     VISKORES_TEST_ASSERT((!std::isfinite(expectedDistance) && !std::isfinite(actualDistance)) ||
                            viskores::Abs(expectedDistance - actualDistance) < 1.e-4f,
                          "Distributed depth differs from serial reference");
-    VISKORES_TEST_ASSERT(viskores::Abs(expectedProjectedDepth.Get(pixel) -
-                                       actualProjectedDepth.Get(pixel)) < 1.e-4f,
-                         "Distributed projected depth differs from serial reference");
+    VISKORES_TEST_ASSERT(
+      viskores::Abs(expectedProjectedDepth.Get(pixel) - actualProjectedDepth.Get(pixel)) < 1.e-4f,
+      "Distributed projected depth differs from serial reference");
     const auto expected = expectedColor.Get(pixel);
     const auto actual = actualColor.Get(pixel);
     for (viskores::IdComponent channel = 0; channel < 4; ++channel)

@@ -6,16 +6,16 @@
 //  Certificate of Origin Version 1.1 (DCO 1.1) as stated in DCO.txt.
 //============================================================================
 #include "ANARITestCommon.h"
-#include <viskores/rendering/internal/Wedge.h>
-#include <viskores/exec/CellInterpolate.h>
 #include <algorithm>
 #include <cmath>
-#include <iostream>
 #include <fstream>
+#include <iostream>
 #include <limits>
 #include <vector>
+#include <viskores/exec/CellInterpolate.h>
 #include <viskores/io/EncodePNG.h>
 #include <viskores/io/FileUtils.h>
+#include <viskores/rendering/internal/Wedge.h>
 
 namespace
 {

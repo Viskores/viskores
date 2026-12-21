@@ -6,16 +6,16 @@
 //  Certificate of Origin Version 1.1 (DCO 1.1) as stated in DCO.txt.
 //============================================================================
 #include "ANARITestCommon.h"
-#include <viskores/io/EncodePNG.h>
-#include <viskores/io/FileUtils.h>
-#include <mpi.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <mpi.h>
 #include <numeric>
 #include <vector>
+#include <viskores/io/EncodePNG.h>
+#include <viskores/io/FileUtils.h>
 
 namespace
 {
@@ -187,8 +187,7 @@ anari_cpp::Volume MakeVolume(anari_cpp::Device device,
   anari_cpp::setParameter(device,
                           volume,
                           "valueRange",
-                          cellData ? viskores::Vec2f_32(0.f, 1.f)
-                                   : viskores::Vec2f_32(.2f, .7f));
+                          cellData ? viskores::Vec2f_32(0.f, 1.f) : viskores::Vec2f_32(.2f, .7f));
   anari_cpp::commitParameters(device, volume);
   return volume;
 }

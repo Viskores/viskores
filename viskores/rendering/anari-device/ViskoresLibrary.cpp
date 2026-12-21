@@ -13,9 +13,9 @@
 #include "anari_library_viskores_export.h"
 #include "anari_library_viskores_queries.h"
 
-#include <viskores/cont/Initialize.h>
 #include <cstring>
 #include <memory>
+#include <viskores/cont/Initialize.h>
 
 namespace viskores_device
 {
@@ -45,7 +45,7 @@ ANARIDevice ViskoresLibrary::newDevice(const char* subtype)
 }
 
 ANARIDevice ViskoresLibrary::newInitializedDevice(const char* subtype,
-                                                 ANARIParameterValue* parameters)
+                                                  ANARIParameterValue* parameters)
 {
   const bool mpi = subtype && std::strcmp(subtype, "mpi") == 0;
   auto device = std::make_unique<ViskoresDevice>(this_library());

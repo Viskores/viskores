@@ -6,21 +6,21 @@
 //  Certificate of Origin Version 1.1 (DCO 1.1) as stated in DCO.txt.
 //============================================================================
 #include "ANARITestCommon.h"
-#include <viskores/io/EncodePNG.h>
-#include <viskores/io/FileUtils.h>
-#include <viskores/rendering/raytracing/TriangleIntersections.h>
-#include <viskores/rendering/raytracing/BVHTraverser.h>
-#include <mpi.h>
-#include <viskores/cont/Invoker.h>
-#include <viskores/cont/ArrayHandleConstant.h>
-#include <viskores/worklet/WorkletMapField.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <mpi.h>
 #include <numeric>
 #include <vector>
+#include <viskores/cont/ArrayHandleConstant.h>
+#include <viskores/cont/Invoker.h>
+#include <viskores/io/EncodePNG.h>
+#include <viskores/io/FileUtils.h>
+#include <viskores/rendering/raytracing/BVHTraverser.h>
+#include <viskores/rendering/raytracing/TriangleIntersections.h>
+#include <viskores/worklet/WorkletMapField.h>
 
 namespace
 {
@@ -567,8 +567,8 @@ void RejectionRecovery(anari_cpp::Device device)
     auto field = anari_cpp::newObject<anari_cpp::SpatialField>(device, "unstructured");
     const viskores::Vec3f_32 points[] = { { -1.f, -1.f, -4.f }, { 1.f, -1.f, -4.f },
                                           { 1.f, 1.f, -4.f },   { -1.f, 1.f, -4.f },
-                                          { -1.f, -1.f, -2.f },  { 1.f, -1.f, -2.f },
-                                          { 1.f, 1.f, -2.f },    { -1.f, 1.f, -2.f } };
+                                          { -1.f, -1.f, -2.f }, { 1.f, -1.f, -2.f },
+                                          { 1.f, 1.f, -2.f },   { -1.f, 1.f, -2.f } };
     const unsigned int indices[] = { 0, 1, 2, 3, 4, 5, 6, 7 }, starts[] = { 0 };
     const unsigned char types[] = { 12 };
     const float values[] = { .5f };

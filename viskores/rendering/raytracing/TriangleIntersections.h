@@ -9,8 +9,8 @@
 #ifndef viskores_rendering_raytracing_TriangleIntersections_h
 #define viskores_rendering_raytracing_TriangleIntersections_h
 
-#include <viskores/Math.h>
 #include <limits>
+#include <viskores/Math.h>
 
 namespace viskores
 {

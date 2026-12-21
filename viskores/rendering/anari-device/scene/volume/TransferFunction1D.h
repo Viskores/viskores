@@ -50,10 +50,7 @@ struct TransferFunction1D : public Volume
                      const Instance* instance,
                      float sampleDistance,
                      viskores::cont::ArrayHandle<float>& exits) const;
-  float sampleDistanceOverride() const
-  {
-    return this->m_sampleDistanceOverride;
-  }
+  float sampleDistanceOverride() const { return this->m_sampleDistanceOverride; }
 
   bool isStructured() const;
   std::vector<viskores::rendering::raytracing::PartialComposite<float>> renderUnstructuredSegments(

@@ -56,9 +56,9 @@ protected:
 public:
   VISKORES_CONT
   RayMapCanvas2D(const viskores::Matrix<viskores::Float32, 4, 4>& inverseProjView,
-               const viskores::Id width,
-               const viskores::Id height,
-               const viskores::Vec3f_32& origin)
+                 const viskores::Id width,
+                 const viskores::Id height,
+                 const viskores::Vec3f_32& origin)
     : InverseProjView(inverseProjView)
     , Width(width)
     , Origin(origin)
@@ -138,8 +138,7 @@ public:
     const Precision denominator = projectedDirection[2] - ndcDepth * projectedDirection[3];
     if (denominator == Precision{ 0 })
       return;
-    const Precision distance =
-      (ndcDepth * projectedOrigin[3] - projectedOrigin[2]) / denominator;
+    const Precision distance = (ndcDepth * projectedOrigin[3] - projectedOrigin[2]) / denominator;
     maxDistance = viskores::Min(maxDistance, viskores::Max(Precision{ 0 }, distance));
   }
 };

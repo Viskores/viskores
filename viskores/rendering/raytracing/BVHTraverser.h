@@ -16,9 +16,9 @@
 #include <viskores/cont/Algorithm.h>
 #include <viskores/cont/ErrorBadValue.h>
 
+#include <type_traits>
 #include <viskores/worklet/DispatcherMapField.h>
 #include <viskores/worklet/WorkletMapField.h>
-#include <type_traits>
 
 namespace viskores
 {

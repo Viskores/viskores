@@ -14,8 +14,8 @@
 #include <array>
 #include <chrono>
 #include <climits>
-#include <exception>
 #include <cmath>
+#include <exception>
 #include <random>
 #include <stdexcept>
 #include <thread>
@@ -25,8 +25,8 @@
 #include <numeric>
 #include <scene/World.h>
 #include <scene/volume/TransferFunction1D.h>
-#include <scene/volume/spatial_field/StructuredRegularField.h>
 #include <scene/volume/spatial_field/StructuredRectilinearField.h>
+#include <scene/volume/spatial_field/StructuredRegularField.h>
 #include <viskores/cont/CellSetSingleType.h>
 
 #include <viskores/cont/Algorithm.h>
@@ -1220,7 +1220,8 @@ bool Frame::prepareMPICommunicator()
       if (commonSize != size)
       {
         this->m_mpiError = true;
-        reportMessage(ANARI_SEVERITY_ERROR, "Frame communicator must be contained in the device communicator");
+        reportMessage(ANARI_SEVERITY_ERROR,
+                      "Frame communicator must be contained in the device communicator");
         return false;
       }
     }
@@ -1257,7 +1258,8 @@ bool Frame::compositeOpaqueMPI(bool localError)
                                       static_cast<unsigned long long>(this->m_depthType),
                                       this->deviceState()->mpiDevice ? this->m_distributedId : 0,
                                       this->deviceState()->mpiDevice && this->m_world
-                                        ? this->m_world->distributedId() : 0 };
+                                        ? this->m_world->distributedId()
+                                        : 0 };
   unsigned long long low[6], high[6];
   MPI_Allreduce(parameters, low, 6, MPI_UNSIGNED_LONG_LONG, MPI_MIN, this->m_communicator);
   MPI_Allreduce(parameters, high, 6, MPI_UNSIGNED_LONG_LONG, MPI_MAX, this->m_communicator);
@@ -1364,9 +1366,9 @@ bool Frame::compositeVolumesMPI(const std::vector<InstancedVolume>& volumes)
     MPI_Allreduce(&error, &global, 1, MPI_INT, MPI_MAX, this->m_communicator);
     this->m_mpiError = global != 0;
     if (global)
-      reportMessage(
-        ANARI_SEVERITY_ERROR,
-        "Collective MPI volume frame rejected: invalid sampling, overlapping intervals, or local failure");
+      reportMessage(ANARI_SEVERITY_ERROR,
+                    "Collective MPI volume frame rejected: invalid sampling, overlapping "
+                    "intervals, or local failure");
     return global == 0;
   };
   unsigned long long localVolumes = volumes.size(), maxVolumes = 0;
@@ -1660,8 +1662,8 @@ void Frame::commitParameters()
     if (standardMode)
     {
       const auto revision = pointer ? this->m_parameterCommunicatorRevision : 0;
-      this->m_communicatorDirty = this->m_communicatorDirty ||
-        revision != this->m_committedCommunicatorRevision;
+      this->m_communicatorDirty =
+        this->m_communicatorDirty || revision != this->m_committedCommunicatorRevision;
       this->m_committedCommunicatorRevision = revision;
     }
   }

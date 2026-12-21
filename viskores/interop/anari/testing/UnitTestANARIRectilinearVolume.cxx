@@ -6,14 +6,14 @@
 //  Certificate of Origin Version 1.1 (DCO 1.1) as stated in DCO.txt.
 //============================================================================
 #include "ANARITestCommon.h"
-#include <cstring>
 #include <algorithm>
+#include <array>
 #include <cmath>
-#include <iostream>
+#include <cstring>
 #include <fstream>
+#include <iostream>
 #include <limits>
 #include <vector>
-#include <array>
 #include <viskores/io/EncodePNG.h>
 #include <viskores/io/FileUtils.h>
 

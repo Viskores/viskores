@@ -9,14 +9,14 @@
 //=============================================================================
 
 #include "StructuredRegularField.h"
-#include <viskores/cont/ArrayCopy.h>
-#include <viskores/cont/ArrayHandleUniformPointCoordinates.h>
-#include <viskores/cont/CellSetSingleType.h>
-#include <viskores/cont/DataSetBuilderUniform.h>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
 #include <vector>
+#include <viskores/cont/ArrayCopy.h>
+#include <viskores/cont/ArrayHandleUniformPointCoordinates.h>
+#include <viskores/cont/CellSetSingleType.h>
+#include <viskores/cont/DataSetBuilderUniform.h>
 
 namespace viskores_device
 {

@@ -12,10 +12,10 @@
 
 #include "Object.h"
 // Viskores
-#include <viskores/cont/DataSet.h>
 #include <array>
 #include <cstdint>
 #include <vector>
+#include <viskores/cont/DataSet.h>
 
 namespace viskores_device
 {
@@ -28,10 +28,7 @@ struct SpatialField : public Object
 
   viskores::cont::DataSet getDataSet() const { return this->m_dataSet; }
 
-  std::uint64_t geometryVersion() const
-  {
-    return this->m_geometryVersion;
-  }
+  std::uint64_t geometryVersion() const { return this->m_geometryVersion; }
 
 protected:
   // Structured builders compare original axes/dimensions and normalized ghosts.

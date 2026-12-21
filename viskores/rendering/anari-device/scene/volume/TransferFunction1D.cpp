@@ -12,6 +12,7 @@
 #include "array/ArrayConversion.h"
 #include "scene/Instance.h"
 // Viskores
+#include <limits>
 #include <viskores/cont/ArrayCopy.h>
 #include <viskores/cont/ArrayExtractComponent.h>
 #include <viskores/cont/ArrayHandleConstant.h>
@@ -25,7 +26,6 @@
 #include <viskores/rendering/raytracing/RayOperations.h>
 #include <viskores/rendering/raytracing/VolumeRendererStructured.h>
 #include <viskores/worklet/WorkletMapField.h>
-#include <limits>
 
 namespace
 {
@@ -443,7 +443,9 @@ bool TransferFunction1D::isStructured() const
   const auto data = this->m_spatialField->getDataSet();
   // Rectilinear fields use owned native-hex intervals, including ghost holes.
   return data.GetCellSet().IsType<viskores::cont::CellSetStructured<3>>() &&
-    data.GetCoordinateSystem().GetData().IsType<viskores::cont::ArrayHandleUniformPointCoordinates>();
+    data.GetCoordinateSystem()
+      .GetData()
+      .IsType<viskores::cont::ArrayHandleUniformPointCoordinates>();
 }
 
 std::vector<viskores::rendering::raytracing::PartialComposite<float>>

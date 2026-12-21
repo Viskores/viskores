@@ -21,18 +21,9 @@ struct UnstructuredField : public SpatialField
   void commitParameters() override;
   void finalize() override;
   bool isValid() const override;
-  bool hasGhostCells() const
-  {
-    return this->m_hasGhostCells;
-  }
-  bool hasMixedCells() const
-  {
-    return this->m_hasMixedCells;
-  }
-  bool hasWarpedCells() const
-  {
-    return this->m_hasWarpedCells;
-  }
+  bool hasGhostCells() const { return this->m_hasGhostCells; }
+  bool hasMixedCells() const { return this->m_hasMixedCells; }
+  bool hasWarpedCells() const { return this->m_hasWarpedCells; }
 
 private:
   helium::ChangeObserverPtr<Array1D> m_positions;

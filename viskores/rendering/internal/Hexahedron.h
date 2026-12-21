@@ -7,9 +7,9 @@
 //============================================================================
 #pragma once
 
+#include <limits>
 #include <viskores/Math.h>
 #include <viskores/VectorAnalysis.h>
-#include <limits>
 
 namespace viskores
 {

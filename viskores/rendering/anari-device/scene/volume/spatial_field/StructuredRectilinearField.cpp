@@ -7,15 +7,15 @@
 //============================================================================
 
 #include "StructuredRectilinearField.h"
-#include <viskores/cont/ArrayCopy.h>
-#include <viskores/cont/ArrayHandleCartesianProduct.h>
-#include <viskores/cont/CellSetSingleType.h>
-#include <viskores/cont/DataSetBuilderRectilinear.h>
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
 #include <vector>
+#include <viskores/cont/ArrayCopy.h>
+#include <viskores/cont/ArrayHandleCartesianProduct.h>
+#include <viskores/cont/CellSetSingleType.h>
+#include <viskores/cont/DataSetBuilderRectilinear.h>
 
 namespace viskores_device
 {

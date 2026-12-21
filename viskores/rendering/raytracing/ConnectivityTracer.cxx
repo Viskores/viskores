@@ -16,14 +16,14 @@
 #include <viskores/cont/TryExecute.h>
 #include <viskores/cont/internal/DeviceAdapterListHelpers.h>
 
+#include <viskores/cont/ArrayHandleGroupVec.h>
+#include <viskores/cont/ArrayHandleIndex.h>
+#include <viskores/cont/CellSetExplicit.h>
 #include <viskores/rendering/internal/Hexahedron.h>
-#include <viskores/rendering/internal/Wedge.h>
 #include <viskores/rendering/internal/Pyramid.h>
 #include <viskores/rendering/internal/VolumeCell.h>
-#include <viskores/cont/CellSetExplicit.h>
+#include <viskores/rendering/internal/Wedge.h>
 #include <viskores/rendering/raytracing/BVHTraverser.h>
-#include <viskores/cont/ArrayHandleIndex.h>
-#include <viskores/cont/ArrayHandleGroupVec.h>
 #include <viskores/rendering/raytracing/Camera.h>
 #include <viskores/rendering/raytracing/CellIntersector.h>
 #include <viskores/rendering/raytracing/CellSampler.h>
@@ -66,7 +66,7 @@ namespace hex = viskores::rendering::internal::hex;
 VISKORES_EXEC double OwnershipDot(const viskores::Vec3f_64& normal,
                                   const viskores::Vec3f_64& vector)
 {
-  return hex::PlanarDot(normal,vector);
+  return hex::PlanarDot(normal, vector);
 }
 
 VISKORES_EXEC bool OwnsTetraFace(const viskores::Vec3f_64 points[4],
@@ -297,12 +297,12 @@ VISKORES_EXEC int VolumeOwnershipFace(const viskores::Vec<T, 3>& location,
 
 template <typename T, typename Vertices>
 VISKORES_EXEC bool ExactVolumeCell(const viskores::Vec<T, 3>& location,
-                                  viskores::Id& cell,
-                                  viskores::Vec<T, 3>& pcoords,
-                                  const Vertices& vertices,
-                                  const MeshConnectivity& mesh,
-                                  viskores::Id cellCount,
-                                  const viskores::Vec<T, 3>& direction)
+                                   viskores::Id& cell,
+                                   viskores::Vec<T, 3>& pcoords,
+                                   const Vertices& vertices,
+                                   const MeshConnectivity& mesh,
+                                   viskores::Id cellCount,
+                                   const viskores::Vec<T, 3>& direction)
 {
   for (viskores::Id attempt = 0; attempt < cellCount && cell >= 0; ++attempt)
   {

@@ -11,8 +11,8 @@
 #include "SpatialField.h"
 #include <utility>
 // Subtypes
-#include "StructuredRegularField.h"
 #include "StructuredRectilinearField.h"
+#include "StructuredRegularField.h"
 #include "UnstructuredField.h"
 
 namespace viskores_device

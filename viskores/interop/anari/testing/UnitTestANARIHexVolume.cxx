@@ -8,8 +8,8 @@
 #include "ANARITestCommon.h"
 #include <algorithm>
 #include <cmath>
-#include <iostream>
 #include <fstream>
+#include <iostream>
 #include <limits>
 #include <vector>
 #include <viskores/io/EncodePNG.h>
@@ -429,9 +429,7 @@ void CheckInvalidAndUpdates(anari_cpp::Device device)
   scene.render();
   // Change both topology size and cell shape, then restore the original hex.
   Mesh tetra;
-  tetra.Points = {
-    { 0.f, 0.f, 0.f }, { 1.f, 0.f, 0.f }, { 0.f, 1.f, 0.f }, { 0.f, 0.f, 1.f }
-  };
+  tetra.Points = { { 0.f, 0.f, 0.f }, { 1.f, 0.f, 0.f }, { 0.f, 1.f, 0.f }, { 0.f, 0.f, 1.f } };
   tetra.Indices = { 0, 1, 2, 3 };
   tetra.Starts = { 0 };
   tetra.Types = { 10 };

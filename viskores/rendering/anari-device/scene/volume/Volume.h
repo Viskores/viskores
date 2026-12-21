@@ -37,22 +37,10 @@ struct Volume : public Object
                       const Instance* instance = nullptr) const = 0;
 
   uint32_t id() const;
-  bool amrEnabled() const
-  {
-    return this->m_amrEnabled;
-  }
-  bool amrValid() const
-  {
-    return this->m_amrValid;
-  }
-  uint32_t amrGroup() const
-  {
-    return this->m_amrGroup;
-  }
-  uint32_t amrLevel() const
-  {
-    return this->m_amrLevel;
-  }
+  bool amrEnabled() const { return this->m_amrEnabled; }
+  bool amrValid() const { return this->m_amrValid; }
+  uint32_t amrGroup() const { return this->m_amrGroup; }
+  uint32_t amrLevel() const { return this->m_amrLevel; }
 
   virtual viskores::Bounds bounds() const = 0;
 

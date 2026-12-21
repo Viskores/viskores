@@ -6,25 +6,25 @@
 //  Certificate of Origin Version 1.1 (DCO 1.1) as stated in DCO.txt.
 //============================================================================
 #include "ANARITestCommon.h"
-#include <cstring>
 #include <chrono>
+#include <cstring>
 #include <map>
 #include <sstream>
 #include <viskores/rendering/raytracing/Logger.h>
 #if defined(__APPLE__) || defined(__linux__)
 #include <sys/resource.h>
 #endif
-#include <viskores/io/EncodePNG.h>
-#include <viskores/io/FileUtils.h>
-#include <mpi.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <mpi.h>
 #include <numeric>
 #include <vector>
+#include <viskores/io/EncodePNG.h>
+#include <viskores/io/FileUtils.h>
 
 namespace
 {
@@ -527,8 +527,7 @@ void Analytic(const Grid& grid, const Options& options, const Image& image)
           {
             double value =
               options.CellData ? grid.Cell[cell] : NativeValue(px, py, 4. - sample * step);
-            const double scaled =
-              std::clamp(value, 0., 1.) * (options.CellData ? 2. : 255.);
+            const double scaled = std::clamp(value, 0., 1.) * (options.CellData ? 2. : 255.);
             if (!options.CellData && std::abs(scaled - std::round(scaled)) < 2.e-5)
               ambiguous = true;
             const int bin = int(scaled);
@@ -1487,7 +1486,9 @@ void AutomaticAMRUpdates(anari_cpp::Device device)
 std::size_t PeakRSSBytes()
 {
 #if defined(__APPLE__) || defined(__linux__)
-  struct rusage usage{};
+  struct rusage usage
+  {
+  };
   if (getrusage(RUSAGE_SELF, &usage) == 0)
     return static_cast<std::size_t>(usage.ru_maxrss)
 #ifdef __linux__

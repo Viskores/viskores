@@ -53,7 +53,8 @@ bool ViskoresDevice::initializeMPI(const void* communicator)
 #ifdef VISKORES_ENABLE_MPI
   if (!this->deviceState()->mpiCallsAllowed())
   {
-    reportMessage(ANARI_SEVERITY_ERROR, "MPI device creation requires active MPI on a permitted thread");
+    reportMessage(ANARI_SEVERITY_ERROR,
+                  "MPI device creation requires active MPI on a permitted thread");
     return false;
   }
   MPI_Comm requested = communicator ? *static_cast<const MPI_Comm*>(communicator) : MPI_COMM_WORLD;
@@ -69,7 +70,8 @@ bool ViskoresDevice::initializeMPI(const void* communicator)
     reportMessage(ANARI_SEVERITY_ERROR, "MPI devices require an intracommunicator");
     return false;
   }
-  if (MPI_Comm_dup(requested, static_cast<MPI_Comm*>(this->deviceState()->mpiCommunicator())) != MPI_SUCCESS)
+  if (MPI_Comm_dup(requested, static_cast<MPI_Comm*>(this->deviceState()->mpiCommunicator())) !=
+      MPI_SUCCESS)
     return false;
   this->deviceState()->mpiDevice = true;
   return true;
@@ -192,7 +194,8 @@ ANARIFrame ViskoresDevice::newFrame()
 #ifdef VISKORES_ENABLE_MPI
   if (this->deviceState()->mpiDevice && !this->deviceState()->mpiCallsAllowed())
   {
-    reportMessage(ANARI_SEVERITY_ERROR, "MPI frame creation requires active MPI on a permitted thread");
+    reportMessage(ANARI_SEVERITY_ERROR,
+                  "MPI frame creation requires active MPI on a permitted thread");
     return nullptr;
   }
 #endif
@@ -265,7 +268,8 @@ ANARIWorld ViskoresDevice::newWorld()
 #ifdef VISKORES_ENABLE_MPI
   if (this->deviceState()->mpiDevice && !this->deviceState()->mpiCallsAllowed())
   {
-    reportMessage(ANARI_SEVERITY_ERROR, "MPI world creation requires active MPI on a permitted thread");
+    reportMessage(ANARI_SEVERITY_ERROR,
+                  "MPI world creation requires active MPI on a permitted thread");
     return nullptr;
   }
 #endif
@@ -344,7 +348,8 @@ const void* ViskoresDevice::getParameterInfo(ANARIDataType objectType,
     if (std::string_view(infoName) == "required" && infoType == ANARI_BOOL)
       return &no;
     if (std::string_view(infoName) == "description" && infoType == ANARI_STRING)
-      return "Pointer to an MPI_Comm, duplicated during collective MPI device creation. Defaults to MPI_COMM_WORLD.";
+      return "Pointer to an MPI_Comm, duplicated during collective MPI device creation. Defaults "
+             "to MPI_COMM_WORLD.";
     return nullptr;
   }
   return viskores_device::query_param_info(

@@ -36,8 +36,8 @@ void CheckDiscovery(ANARILibrary library)
   VISKORES_TEST_ASSERT(!Contains(subtypes, "mpi"));
 #endif
   for (const char* subtype : { "default", "mpi" })
-    VISKORES_TEST_ASSERT(!Contains(anariGetDeviceExtensions(library, subtype),
-                                  "ANARI_KHR_DATA_PARALLEL_MPI"));
+    VISKORES_TEST_ASSERT(
+      !Contains(anariGetDeviceExtensions(library, subtype), "ANARI_KHR_DATA_PARALLEL_MPI"));
 }
 
 void CheckDefaultDevice(ANARILibrary library)
@@ -57,8 +57,8 @@ void CheckFrame(ANARIDevice device, ANARIFrame frame, MPI_Comm comm, bool expect
   anariRenderFrame(device, frame);
   anariFrameReady(device, frame, ANARI_WAIT);
   bool error = false;
-  VISKORES_TEST_ASSERT(anariGetProperty(device, frame, "viskores.mpi.error", ANARI_BOOL,
-                                       &error, sizeof(error), ANARI_NO_WAIT));
+  VISKORES_TEST_ASSERT(anariGetProperty(
+    device, frame, "viskores.mpi.error", ANARI_BOOL, &error, sizeof(error), ANARI_NO_WAIT));
   int success = error == expectedError, allSuccess = 0;
   MPI_Allreduce(&success, &allSuccess, 1, MPI_INT, MPI_MIN, comm);
   VISKORES_TEST_ASSERT(allSuccess, "MPI device frame unexpectedly succeeded or failed");
@@ -70,14 +70,12 @@ void CheckFrame(ANARIDevice device, ANARIFrame frame, MPI_Comm comm, bool expect
   ANARIDataType type = ANARI_UNKNOWN;
   const auto* color = static_cast<const float*>(
     anariMapFrame(device, frame, "channel.color", &width, &height, &type));
-  success = rank == 0
-    ? color && width == 4 && height == 3 && type == ANARI_FLOAT32_VEC4
-    : color == nullptr;
+  success =
+    rank == 0 ? color && width == 4 && height == 3 && type == ANARI_FLOAT32_VEC4 : color == nullptr;
   if (rank == 0 && success)
     for (unsigned int i = 0; i < width * height; ++i)
-      success = success && test_equal(color[4 * i], .25f) &&
-        test_equal(color[4 * i + 1], .5f) && test_equal(color[4 * i + 2], .75f) &&
-        test_equal(color[4 * i + 3], 1.f);
+      success = success && test_equal(color[4 * i], .25f) && test_equal(color[4 * i + 1], .5f) &&
+        test_equal(color[4 * i + 2], .75f) && test_equal(color[4 * i + 3], 1.f);
   MPI_Allreduce(&success, &allSuccess, 1, MPI_INT, MPI_MIN, comm);
   VISKORES_TEST_ASSERT(allSuccess, "Incorrect image or communicator-local root ownership");
   anariUnmapFrame(device, frame, "channel.color");
@@ -103,13 +101,23 @@ void CheckDevice(ANARILibrary library, MPI_Comm comm, bool subgroup)
   auto device = anariNewInitializedDevice(library, "mpi", parameters);
   VISKORES_TEST_ASSERT(device);
   MPI_Comm_free(&bootstrap); // The device must already own its duplicate.
-  const auto* initializer = static_cast<const bool*>(anariGetParameterInfo(
-    device, ANARI_DEVICE, nullptr, "viskores.mpiCommunicator", ANARI_VOID_POINTER,
-    "initializer", ANARI_BOOL));
+  const auto* initializer =
+    static_cast<const bool*>(anariGetParameterInfo(device,
+                                                   ANARI_DEVICE,
+                                                   nullptr,
+                                                   "viskores.mpiCommunicator",
+                                                   ANARI_VOID_POINTER,
+                                                   "initializer",
+                                                   ANARI_BOOL));
   VISKORES_TEST_ASSERT(initializer && *initializer);
   const char** extensions = nullptr;
-  VISKORES_TEST_ASSERT(anariGetProperty(device, device, "extension", ANARI_STRING_LIST,
-                                       &extensions, sizeof(extensions), ANARI_NO_WAIT));
+  VISKORES_TEST_ASSERT(anariGetProperty(device,
+                                        device,
+                                        "extension",
+                                        ANARI_STRING_LIST,
+                                        &extensions,
+                                        sizeof(extensions),
+                                        ANARI_NO_WAIT));
   VISKORES_TEST_ASSERT(!Contains(extensions, "ANARI_KHR_DATA_PARALLEL_MPI"));
 
   auto camera = anariNewCamera(device, "orthographic");
@@ -264,8 +272,8 @@ int UnitTestANARIMPIDevice(int argc, char* argv[])
     if (!library)
       return 1;
     const bool advertised = Contains(anariGetDeviceSubtypes(library), "mpi");
-    const bool extension = Contains(anariGetDeviceExtensions(library, "mpi"),
-                                    "ANARI_KHR_DATA_PARALLEL_MPI");
+    const bool extension =
+      Contains(anariGetDeviceExtensions(library, "mpi"), "ANARI_KHR_DATA_PARALLEL_MPI");
     auto rejected = anariNewDevice(library, "mpi");
     MPI_Initialized(&initialized);
     if (!advertised || extension || rejected || initialized)

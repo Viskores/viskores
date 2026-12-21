@@ -6,8 +6,8 @@
 //  Certificate of Origin Version 1.1 (DCO 1.1) as stated in DCO.txt.
 //============================================================================
 
-#include <viskores/rendering/raytracing/RayOperations.h>
 #include <viskores/cont/Invoker.h>
+#include <viskores/rendering/raytracing/RayOperations.h>
 namespace viskores
 {
 namespace rendering
@@ -32,11 +32,18 @@ void RayOperations::MapCanvasToRays(
     const auto inverse = viskores::MatrixInverse(projview, valid);
     (void)valid;
     invoke(detail::RayMapCanvas2D(inverse, width, height, camera.GetPosition()),
-           rays.PixelIdx, rays.MaxDistance, rays.Origin, depthBuffer);
+           rays.PixelIdx,
+           rays.MaxDistance,
+           rays.Origin,
+           depthBuffer);
   }
   else
     invoke(detail::RayMapCanvas(projview),
-           rays.PixelIdx, rays.MaxDistance, rays.Origin, rays.Dir, depthBuffer);
+           rays.PixelIdx,
+           rays.MaxDistance,
+           rays.Origin,
+           rays.Dir,
+           depthBuffer);
 }
 }
 }

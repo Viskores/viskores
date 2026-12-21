@@ -11,8 +11,8 @@
 #pragma once
 
 #include "SpatialField.h"
-#include "array/Array3D.h"
 #include "array/Array1D.h"
+#include "array/Array3D.h"
 // helium
 #include <helium/utility/ChangeObserverPtr.h>
 

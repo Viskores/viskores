@@ -6,8 +6,8 @@
 //  Certificate of Origin Version 1.1 (DCO 1.1) as stated in DCO.txt.
 //============================================================================
 
-#include <viskores/rendering/raytracing/VolumeRendererStructured.h>
 #include <viskores/rendering/internal/VolumeCell.h>
+#include <viskores/rendering/raytracing/VolumeRendererStructured.h>
 
 #include <cmath>
 #include <iostream>

@@ -8,16 +8,16 @@
 #include "ANARITestCommon.h"
 #include <algorithm>
 #include <cmath>
-#include <iostream>
 #include <fstream>
+#include <iostream>
 #include <limits>
 #include <vector>
-#include <viskores/rendering/internal/Hexahedron.h>
-#include <viskores/cont/Invoker.h>
 #include <viskores/cont/ArrayHandleCounting.h>
-#include <viskores/worklet/WorkletMapField.h>
+#include <viskores/cont/Invoker.h>
 #include <viskores/io/EncodePNG.h>
 #include <viskores/io/FileUtils.h>
+#include <viskores/rendering/internal/Hexahedron.h>
+#include <viskores/worklet/WorkletMapField.h>
 
 namespace
 {
@@ -652,10 +652,10 @@ void RunTests()
     invoke(CheckGeometry{}, viskores::cont::ArrayHandleCounting<int>(0, 1, 8), passed);
     const auto portal = passed.ReadPortal();
     for (int i = 0; i < 8; ++i)
-      VISKORES_TEST_ASSERT(
-        portal.Get(i) != 0,
-        "Bilinear roots, tangency, ownership, or trilinear inverse predicate failed for cyclic ordering ",
-        i);
+      VISKORES_TEST_ASSERT(portal.Get(i) != 0,
+                           "Bilinear roots, tangency, ownership, or trilinear inverse predicate "
+                           "failed for cyclic ordering ",
+                           i);
   }
   auto device = loadANARIDevice();
   {
