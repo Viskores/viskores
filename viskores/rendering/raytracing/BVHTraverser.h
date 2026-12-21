@@ -13,6 +13,9 @@
 #include <viskores/rendering/raytracing/Ray.h>
 #include <viskores/rendering/raytracing/RayTracingTypeDefs.h>
 
+#include <viskores/cont/Algorithm.h>
+#include <viskores/cont/ErrorBadValue.h>
+
 #include <viskores/worklet/DispatcherMapField.h>
 #include <viskores/worklet/WorkletMapField.h>
 #include <type_traits>
@@ -177,8 +180,10 @@ public:
       invDir[2] = rcp_safe(dir[2]);
       viskores::Int32 currentNode;
 
-      viskores::Int32 todo[64];
+      constexpr viskores::Int32 stackSize = 64;
+      viskores::Int32 todo[stackSize];
       viskores::Int32 stackptr = 0;
+      bool stackOverflow = false;
       viskores::Int32 barrier = (viskores::Int32)END_FLAG;
       currentNode = 0;
 
@@ -192,7 +197,7 @@ public:
           originDir[axis] = dir[axis] == 0. ? origin[axis] : origin[axis] * invDir[axis];
         }
 
-      while (currentNode != END_FLAG)
+      while (currentNode != END_FLAG && !stackOverflow)
       {
         if (currentNode > -1)
         {
@@ -226,13 +231,23 @@ public:
               if (rightCloser)
               {
                 currentNode = rightChild;
-                stackptr++;
-                todo[stackptr] = leftChild;
+                if (stackptr == stackSize - 1)
+                  stackOverflow = true;
+                else
+                {
+                  stackptr++;
+                  todo[stackptr] = leftChild;
+                }
               }
               else
               {
-                stackptr++;
-                todo[stackptr] = rightChild;
+                if (stackptr == stackSize - 1)
+                  stackOverflow = true;
+                else
+                {
+                  stackptr++;
+                  todo[stackptr] = rightChild;
+                }
               }
             }
           }
@@ -257,6 +272,11 @@ public:
 
       } //while
 
+      // Stack overflow stops traversal with deferred subtrees unchecked. This ray can miss a hit or
+      // return one farther than the true closest hit.
+      // TODO: Report overflow from device code, then rerun affected rays with a traversal strategy
+      // that handles arbitrary depth, such as stackless traversal or a spill stack.
+
       if (hitIndex != -1)
         distance = closestDistance;
     } // ()
@@ -269,6 +289,16 @@ public:
                                    LeafIntersectorType& leafIntersector,
                                    viskores::cont::CoordinateSystem& coordsHandle)
   {
+    // The node and leaf storage is not valid until Construct has completed.
+    if (!bvh.GetIsConstructed())
+      throw viskores::cont::ErrorBadValue("Cannot traverse an unconstructed BVH");
+    if (bvh.GetNumberOfAABBs() == 0)
+    {
+      // An empty tree has no leaves to test, so report every ray as a miss at MaxDistance.
+      rays.HitIdx.AllocateAndFill(rays.NumRays, -1);
+      viskores::cont::Algorithm::Copy(rays.MaxDistance, rays.Distance);
+      return;
+    }
     viskores::worklet::DispatcherMapField<Intersector> intersectDispatch;
     intersectDispatch.Invoke(rays.Dir,
                              rays.Origin,

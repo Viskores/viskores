@@ -19,6 +19,7 @@ set(unit_tests
   UnitTestMapperQuads.cxx
   UnitTestMapperRayTracer.cxx
   UnitTestRayTracingTexture.cxx
+  UnitTestRayTracingBVH.cxx
   UnitTestMapperWireframer.cxx
   UnitTestMapperVolume.cxx
   UnitTestScalarRenderer.cxx
@@ -26,7 +27,12 @@ set(unit_tests
   UnitTestMapperGlyphVector.cxx
 )
 
-viskores_unit_tests(SOURCES ${unit_tests})
+set(unit_tests_device
+  UnitTestRayTracingTriangleIntersections.cxx
+  UnitTestRayTracingBuffer.cxx
+)
+
+viskores_unit_tests(SOURCES ${unit_tests} DEVICE_SOURCES ${unit_tests_device})
 
 if (Viskores_ENABLE_MPI)
   viskores_unit_tests(MPI SOURCES UnitTestDistributedSurfaceCompositor.cxx)
