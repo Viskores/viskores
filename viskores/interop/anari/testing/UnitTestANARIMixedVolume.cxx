@@ -626,6 +626,7 @@ void CheckInvalidAndUpdates(anari_cpp::Device device)
 }
 void RunTests()
 {
+  requireViskoresTestDevice();
   auto device = loadANARIDevice();
   const auto mesh = Connected();
   for (bool cell : { false, true })

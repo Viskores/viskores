@@ -646,6 +646,7 @@ void CheckOpaque(anari_cpp::Device device)
 }
 void RunTests()
 {
+  requireViskoresTestDevice();
   {
     viskores::cont::Invoker invoke;
     viskores::cont::ArrayHandle<viskores::UInt8> passed;

@@ -39,13 +39,13 @@ SOURCES
 add_test(NAME UnitTestANARIAutomaticAMRSerial
   COMMAND $<TARGET_FILE:UnitTests_viskores_interop_anari_testing> UnitTestANARIRectilinearVolume
     --auto-amr --viskores-device=serial --viskores-write-dir=${Viskores_BINARY_DIR})
-set_tests_properties(UnitTestANARIAutomaticAMRSerial PROPERTIES RUN_SERIAL TRUE TIMEOUT 180)
+set_tests_properties(UnitTestANARIAutomaticAMRSerial PROPERTIES RUN_SERIAL TRUE TIMEOUT 180 SKIP_RETURN_CODE 255)
 
 # Reuse the rectilinear/hex reference harness for uniform ghost-mask tests.
 add_test(NAME UnitTestANARIStructuredGhostVolume
   COMMAND $<TARGET_FILE:UnitTests_viskores_interop_anari_testing> UnitTestANARIRectilinearVolume
     --structured-ghosts --viskores-device=serial --viskores-write-dir=${Viskores_BINARY_DIR})
-set_tests_properties(UnitTestANARIStructuredGhostVolume PROPERTIES RUN_SERIAL TRUE TIMEOUT 180)
+set_tests_properties(UnitTestANARIStructuredGhostVolume PROPERTIES RUN_SERIAL TRUE TIMEOUT 180 SKIP_RETURN_CODE 255)
 
 if (Viskores_ENABLE_MPI)
   viskores_unit_tests(MPI BACKEND serial
@@ -72,7 +72,7 @@ if (Viskores_ENABLE_MPI)
   add_test(NAME UnitTestANARIMPIDeviceLifecycle
     COMMAND $<TARGET_FILE:UnitTests_viskores_interop_anari_testing> UnitTestANARIMPIDevice
       --mpi-lifecycle --viskores-device=serial)
-  set_tests_properties(UnitTestANARIMPIDeviceLifecycle PROPERTIES RUN_SERIAL TRUE TIMEOUT 120)
+  set_tests_properties(UnitTestANARIMPIDeviceLifecycle PROPERTIES RUN_SERIAL TRUE TIMEOUT 120 SKIP_RETURN_CODE 255)
   set_tests_properties(UnitTestANARIMPIDevice_mpi PROPERTIES PROCESSORS 3 TIMEOUT 120)
   foreach(ranks 1 2 3)
     add_test(NAME UnitTestANARIMPIDevice_${ranks}
@@ -80,7 +80,7 @@ if (Viskores_ENABLE_MPI)
         $<TARGET_FILE:UnitTests_viskores_interop_anari_testing_mpi> UnitTestANARIMPIDevice
         --viskores-device=serial ${MPIEXEC_POSTFLAGS})
     set_tests_properties(UnitTestANARIMPIDevice_${ranks} PROPERTIES
-      PROCESSORS ${ranks} RUN_SERIAL TRUE TIMEOUT 120)
+      PROCESSORS ${ranks} RUN_SERIAL TRUE TIMEOUT 120 SKIP_RETURN_CODE 255)
   endforeach()
   foreach(ranks 1 2 3)
     add_test(NAME UnitTestANARIMPIStructuredGhostVolume_${ranks}_ranks
@@ -233,3 +233,13 @@ if (Viskores_ENABLE_MPI)
       PROCESSORS ${ranks} RUN_SERIAL TRUE TIMEOUT 180)
   endforeach()
 endif()
+
+# Explicit-device tests load the library built here, even when the ANARI SDK is
+# installed elsewhere. ANARI 0.15 and newer accept a directory after the comma.
+foreach(testTarget IN ITEMS UnitTests_viskores_interop_anari_testing
+    UnitTests_viskores_interop_anari_testing_mpi UnitTests_viskores_interop_anari_testing_nompi)
+  if(TARGET ${testTarget})
+    target_compile_definitions(${testTarget} PRIVATE
+      VISKORES_TEST_ANARI_LIBRARY_DIRECTORY="$<TARGET_FILE_DIR:anari_library_viskores>/")
+  endif()
+endforeach()

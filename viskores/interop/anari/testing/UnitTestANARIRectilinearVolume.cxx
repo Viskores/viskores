@@ -1072,6 +1072,7 @@ void AutomaticAMRSerialTests(anari_cpp::Device device)
 
 void RunTests()
 {
+  requireViskoresTestDevice();
   auto device = loadANARIDevice();
   if (AutomaticAMRSerial)
   {

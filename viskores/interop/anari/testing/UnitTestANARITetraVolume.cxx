@@ -517,6 +517,7 @@ void CheckOpaque(anari_cpp::Device device)
 
 void RunTests()
 {
+  requireViskoresTestDevice();
   auto device = loadANARIDevice();
   {
     Scene tetra(device);

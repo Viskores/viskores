@@ -711,6 +711,7 @@ void CheckSharedBoundary(anari_cpp::Device device)
 
 void RunTests()
 {
+  requireViskoresTestDevice();
   auto device = loadANARIDevice();
   {
     Scene hex(device), regular(device, true);

@@ -519,8 +519,9 @@ void CheckLifetime(ANARILibrary library, MPI_Comm communicator)
 
 void RunTests()
 {
+  requireViskoresTestDevice();
   viskores::testing::FloatingPointExceptionTrapDisable();
-  auto library = anariLoadLibrary("viskores", nullptr, nullptr);
+  auto library = loadViskoresTestLibrary();
   VISKORES_TEST_ASSERT(library);
   MPI_Comm communicator;
   MPI_Comm_dup(MPI_COMM_WORLD, &communicator);

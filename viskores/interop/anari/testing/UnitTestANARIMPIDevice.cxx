@@ -212,7 +212,7 @@ void CheckDevice(ANARILibrary library, MPI_Comm comm, bool subgroup)
 void RunTests()
 {
   viskores::testing::FloatingPointExceptionTrapDisable();
-  auto library = anariLoadLibrary("viskores", nullptr, nullptr);
+  auto library = loadViskoresTestLibrary();
   VISKORES_TEST_ASSERT(library);
   CheckDiscovery(library);
   CheckDefaultDevice(library);
@@ -260,6 +260,12 @@ void RunTests()
 
 int UnitTestANARIMPIDevice(int argc, char* argv[])
 {
+  // This entry point checks loading before Testing::Run can initialize MPI.
+  if (!isViskoresTestDevice())
+  {
+    std::cout << "Skipping Viskores-specific MPI device checks for another ANARI library\n";
+    return 255;
+  }
   for (int i = 1; i < argc; ++i)
     CheckLifecycle = CheckLifecycle || std::strcmp(argv[i], "--mpi-lifecycle") == 0;
 #ifdef VISKORES_ENABLE_MPI
@@ -268,7 +274,7 @@ int UnitTestANARIMPIDevice(int argc, char* argv[])
   if (!initialized)
   {
     // Testing::Run initializes MPI, so verify the fresh-process path first.
-    auto library = anariLoadLibrary("viskores", nullptr, nullptr);
+    auto library = loadViskoresTestLibrary();
     if (!library)
       return 1;
     const bool advertised = Contains(anariGetDeviceSubtypes(library), "mpi");
@@ -290,7 +296,7 @@ int UnitTestANARIMPIDevice(int argc, char* argv[])
   if (!initialized)
   {
     MPI_Finalize();
-    auto library = anariLoadLibrary("viskores", nullptr, nullptr);
+    auto library = loadViskoresTestLibrary();
     if (!library || anariNewDevice(library, "mpi"))
       return 1;
     anariUnloadLibrary(library);

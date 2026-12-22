@@ -902,6 +902,7 @@ void CheckOpaque(anari_cpp::Device device)
 }
 void RunTests()
 {
+  requireViskoresTestDevice();
   CheckCoordinates();
   auto device = loadANARIDevice();
   CheckBasic(device);

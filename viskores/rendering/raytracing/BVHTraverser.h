@@ -48,7 +48,8 @@ VISKORES_EXEC inline bool IntersectAABB(const BVHPortalType& bvh,
                                                  { second4[2], second4[3], third4[0] } };
     const viskores::Vec<Precision, 3> high[2] = { { first4[3], second4[0], second4[1] },
                                                   { third4[1], third4[2], third4[3] } };
-    Precision near[2] = { minDistance, minDistance }, far[2] = { closestDistance, closestDistance };
+    Precision nearDistances[2] = { minDistance, minDistance };
+    Precision farDistances[2] = { closestDistance, closestDistance };
     for (int child = 0; child < 2; ++child)
       for (int axis = 0; axis < 3; ++axis)
       {
@@ -59,8 +60,8 @@ VISKORES_EXEC inline bool IntersectAABB(const BVHPortalType& bvh,
         {
           if (originDir[axis] < low[child][axis] || originDir[axis] > high[child][axis])
           {
-            near[child] = viskores::Infinity<Precision>();
-            far[child] = -viskores::Infinity<Precision>();
+            nearDistances[child] = viskores::Infinity<Precision>();
+            farDistances[child] = -viskores::Infinity<Precision>();
             break;
           }
         }
@@ -68,13 +69,13 @@ VISKORES_EXEC inline bool IntersectAABB(const BVHPortalType& bvh,
         {
           const auto a = low[child][axis] * invDir[axis] - originDir[axis];
           const auto b = high[child][axis] * invDir[axis] - originDir[axis];
-          near[child] = viskores::Max(near[child], viskores::Min(a, b));
-          far[child] = viskores::Min(far[child], viskores::Max(a, b));
+          nearDistances[child] = viskores::Max(nearDistances[child], viskores::Min(a, b));
+          farDistances[child] = viskores::Min(farDistances[child], viskores::Max(a, b));
         }
       }
-    hitLeftChild = far[0] >= near[0];
-    hitRightChild = far[1] >= near[1];
-    return near[0] > near[1];
+    hitLeftChild = farDistances[0] >= nearDistances[0];
+    hitRightChild = farDistances[1] >= nearDistances[1];
+    return nearDistances[0] > nearDistances[1];
   }
 
   Precision xmin0 = first4[0] * invDir[0] - originDir[0];

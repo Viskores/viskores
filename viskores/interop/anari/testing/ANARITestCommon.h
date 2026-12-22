@@ -17,8 +17,44 @@
 #include <viskores/rendering/testing/Testing.h>
 #include <viskores/testing/Testing.h>
 
+#include <cstdlib>
+#include <cstring>
+#include <iostream>
+
 namespace
 {
+
+static bool isViskoresTestDevice()
+{
+  const char* library = std::getenv("VISKORES_TEST_ANARI_LIBRARY");
+  return !library || std::strcmp(library, "viskores") == 0;
+}
+
+static void requireViskoresTestDevice()
+{
+  if (!isViskoresTestDevice())
+    VISKORES_TEST_SKIP("This regression requires the Viskores ANARI device");
+}
+
+static void testANARILibraryStatus(const void*,
+                                   ANARIDevice,
+                                   ANARIObject,
+                                   ANARIDataType,
+                                   ANARIStatusSeverity severity,
+                                   ANARIStatusCode,
+                                   const char* message)
+{
+  if (severity == ANARI_SEVERITY_ERROR || severity == ANARI_SEVERITY_FATAL_ERROR)
+    std::cerr << "ANARI library: " << message << '\n';
+}
+
+static ANARILibrary loadViskoresTestLibrary()
+{
+  // Use the SDK's directory-qualified library name to load this build's device.
+  // This avoids relying on the SDK's own shared-library search path on Linux.
+  return anariLoadLibrary(
+    "viskores," VISKORES_TEST_ANARI_LIBRARY_DIRECTORY, testANARILibraryStatus, nullptr);
+}
 
 static void setColorMap(anari_cpp::Device d, viskores::interop::anari::ANARIMapper& mapper)
 {
