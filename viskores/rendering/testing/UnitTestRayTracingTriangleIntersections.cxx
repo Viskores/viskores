@@ -167,10 +167,45 @@ struct BVHProbe : viskores::worklet::WorkletMapField
   }
 };
 
+// Isolate the production traverser from triangle arithmetic and its execution object.
+// The first visited leaf records the distance limits passed by the traverser.
+struct KnownHitLeaf
+{
+  template <typename Points, typename Leaves, typename T>
+  VISKORES_EXEC void IntersectLeaf(const viskores::Int32& node,
+                                   const viskores::Vec<T, 3>&,
+                                   const viskores::Vec<T, 3>&,
+                                   const Points&,
+                                   viskores::Id& hit,
+                                   T& distance,
+                                   T& u,
+                                   T& v,
+                                   const Leaves& leaves,
+                                   const T& minimum) const
+  {
+    if (hit == -1)
+    {
+      hit = leaves.Get(node + 1);
+      u = minimum;
+      v = distance;
+      distance = T(1);
+    }
+  }
+};
+
+struct KnownHitExec : viskores::cont::ExecutionObjectBase
+{
+  template <typename Device>
+  VISKORES_CONT KnownHitLeaf PrepareForExecution(Device, viskores::cont::Token&) const
+  {
+    return {};
+  }
+};
+
 class ProbeIntersector : public viskores::rendering::raytracing::TriangleIntersector
 {
 public:
-  const viskores::rendering::raytracing::LinearBVH& GetBVH() const { return this->BVH; }
+  viskores::rendering::raytracing::LinearBVH& GetBVH() { return this->BVH; }
 };
 
 void TestFloat32TrianglePipeline()
@@ -198,7 +233,7 @@ void TestFloat32TrianglePipeline()
   VISKORES_TEST_ASSERT(test_equal(hit, viskores::Vec3f_32(1.f, .25f, .25f)),
                        "Direct device Moller intersection failed before BVH traversal");
 
-  const auto& bvh = intersector.GetBVH();
+  auto& bvh = intersector.GetBVH();
   viskores::cont::ArrayHandle<viskores::Vec<viskores::Id, 6>> nodes;
   invoke(BVHProbe{}, rays.Origin, rays.Dir, bvh.FlatBVH, bvh.Leafs, nodes);
   const auto probe = nodes.ReadPortal().Get(0);
@@ -211,6 +246,24 @@ void TestFloat32TrianglePipeline()
                        "Device AABB traversal rejected the singleton triangle bounds");
   VISKORES_TEST_ASSERT(probe[2] != probe[3] && probe[4] == 0 && probe[5] == 0,
                        "Device BVH leaf references do not identify the input triangle");
+  // This uses the production worklet with the same coordinate and ray handles, but
+  // a known leaf result. A failure here cannot come from triangle intersection math.
+  KnownHitExec knownHit;
+  auto coordinates = viskores::cont::CoordinateSystem("coordinates", points);
+  viskores::rendering::raytracing::BVHTraverser{}.IntersectRays(rays, bvh, knownHit, coordinates);
+  const auto knownIndex = rays.HitIdx.ReadPortal().Get(0);
+  std::cout << "Known-leaf traversal: hit=" << knownIndex
+            << ", distance=" << rays.Distance.ReadPortal().Get(0);
+  // FieldOut barycentrics are undefined if no leaf ran.
+  if (knownIndex == 0)
+    std::cout << ", min/max=" << rays.U.ReadPortal().Get(0) << '/' << rays.V.ReadPortal().Get(0);
+  std::cout << std::endl;
+  VISKORES_TEST_ASSERT(knownIndex == 0 && test_equal(rays.Distance.ReadPortal().Get(0), 1.f) &&
+                         test_equal(rays.U.ReadPortal().Get(0), 0.f) &&
+                         test_equal(rays.V.ReadPortal().Get(0), 10.f),
+                       "Traversal did not deliver the expected leaf and ray distance limits");
+
+  bool fullTraversalCorrect = true;
   for (bool waterTight : { false, true })
   {
     intersector.SetUseWaterTight(waterTight);
@@ -219,13 +272,14 @@ void TestFloat32TrianglePipeline()
     const auto index = rays.HitIdx.ReadPortal().Get(0);
     std::cout << "Full triangle traversal: waterTight=" << waterTight << ", hit=" << index
               << std::endl;
-    VISKORES_TEST_ASSERT(index == 0,
-                         "Full device traversal failed after primitive/BVH probes passed");
-    VISKORES_TEST_ASSERT(test_equal(rays.Distance.ReadPortal().Get(0), 1.f) &&
-                           test_equal(rays.U.ReadPortal().Get(0), .25f) &&
-                           test_equal(rays.V.ReadPortal().Get(0), .25f),
-                         "Full device traversal returned incorrect distance or barycentrics");
+    const bool correct = index == 0 && test_equal(rays.Distance.ReadPortal().Get(0), 1.f) &&
+      test_equal(rays.U.ReadPortal().Get(0), .25f) && test_equal(rays.V.ReadPortal().Get(0), .25f);
+    fullTraversalCorrect = fullTraversalCorrect && correct;
   }
+  // Report both production modes before failing so one GPU run diagnoses both paths.
+  VISKORES_TEST_ASSERT(
+    fullTraversalCorrect,
+    "Full device traversal returned an incorrect hit, distance, or barycentrics");
 }
 
 void RunTests()

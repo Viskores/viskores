@@ -75,6 +75,10 @@ foreach(option IN LISTS options)
 
   elseif(mpi STREQUAL option)
     set(Viskores_ENABLE_MPI "ON" CACHE STRING "")
+    # Keep the launcher and compiler wrappers from the same MPI implementation.
+    if (DEFINED ENV{VISKORES_CI_MPI_SUFFIX})
+      set(MPI_EXECUTABLE_SUFFIX "$ENV{VISKORES_CI_MPI_SUFFIX}" CACHE STRING "")
+    endif()
 
   elseif(tbb STREQUAL option)
     set(Viskores_ENABLE_TBB "ON" CACHE STRING "")

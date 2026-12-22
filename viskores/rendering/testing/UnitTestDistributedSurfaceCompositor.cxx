@@ -17,7 +17,9 @@
 #include <viskores/thirdparty/diy/diy.h>
 
 #include <cmath>
+#include <cstdlib>
 #include <iostream>
+#include <string>
 #ifdef VISKORES_TEST_RAW_MPI
 #include <mpi.h>
 #endif
@@ -77,6 +79,17 @@ void DistributedSurfaceCompositorTest()
   std::cout << "Compositor communicator: raw=" << worldRank << '/' << worldSize
             << ", DIY=" << world.rank() << '/' << world.size() << ", tracked=" << tracked.rank()
             << '/' << tracked.size() << std::endl;
+  if (worldSize < 2)
+  {
+    char version[MPI_MAX_LIBRARY_VERSION_STRING];
+    int length = 0;
+    MPI_Get_library_version(version, &length);
+    std::cerr << "MPI runtime: " << std::string(version, static_cast<std::size_t>(length))
+              << std::endl;
+    for (const char* name : { "PMI_RANK", "PMI_SIZE", "PMIX_RANK", "OMPI_COMM_WORLD_SIZE" })
+      if (const char* value = std::getenv(name))
+        std::cerr << name << '=' << value << std::endl;
+  }
   VISKORES_TEST_ASSERT(worldSize >= 2, "MPI launcher/library provided a singleton world");
   VISKORES_TEST_ASSERT(world.size() == worldSize && world.rank() == worldRank,
                        "DIY world differs from raw MPI; check MPI/nompi linkage");
