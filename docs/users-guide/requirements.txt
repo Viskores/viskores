@@ -11,13 +11,13 @@ babel==2.18.0
     # via sphinx
 breathe==4.36.0
     # via -r requirements.in
-certifi==2026.10.19
+certifi==2026.11.20
     # via requests
 charset-normalizer==3.4.9
     # via requests
 distro==1.9.0
     # via sphinxcontrib-packages
-docutils==0.22.4
+docutils==0.23.1
     # via
     #   sphinx
     #   sphinx-rtd-theme
@@ -69,5 +69,5 @@ sphinxcontrib-qthelp==2.0.0
     # via sphinx
 sphinxcontrib-serializinghtml==2.0.0
     # via sphinx
-urllib3==2.8.0
+urllib3==2.8.1
     # via requests
