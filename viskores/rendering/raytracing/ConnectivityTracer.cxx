@@ -16,8 +16,10 @@
 #include <viskores/cont/TryExecute.h>
 #include <viskores/cont/internal/DeviceAdapterListHelpers.h>
 
+#include <viskores/cont/ArrayHandleCast.h>
 #include <viskores/cont/ArrayHandleGroupVec.h>
 #include <viskores/cont/ArrayHandleIndex.h>
+#include <viskores/cont/ArrayHandleMultiplexer.h>
 #include <viskores/cont/CellSetExplicit.h>
 #include <viskores/rendering/internal/Hexahedron.h>
 #include <viskores/rendering/internal/Pyramid.h>
@@ -59,6 +61,31 @@ namespace raytracing
 namespace detail
 {
 namespace hex = viskores::rendering::internal::hex;
+
+// Keep storage dispatch inside the portals rather than instantiating the large
+// aligned worklets for every coordinate/scalar storage pair. Cast views promote
+// Float32 values losslessly and retain the original arrays without copying.
+template <typename Target, typename Source>
+struct VolumeArrayTypes
+{
+  template <typename Storage>
+  using IsInvalid = viskores::cont::internal::IsInvalidArrayHandle<Source, Storage>;
+
+  template <typename Storage>
+  using Cast =
+    viskores::cont::ArrayHandleCast<Target, viskores::cont::ArrayHandle<Source, Storage>>;
+
+  using Arrays =
+    viskores::ListTransform<viskores::ListRemoveIf<VISKORES_DEFAULT_STORAGE_LIST, IsInvalid>, Cast>;
+};
+
+using VolumeCoordinates = viskores::cont::ArrayHandleMultiplexerFromList<
+  viskores::ListAppend<VolumeArrayTypes<viskores::Vec3f_64, viskores::Vec3f_64>::Arrays,
+                       VolumeArrayTypes<viskores::Vec3f_64, viskores::Vec3f_32>::Arrays>>;
+using VolumeScalars = viskores::cont::ArrayHandleMultiplexerFromList<
+  viskores::ListAppend<VolumeArrayTypes<viskores::Float64, viskores::Float64>::Arrays,
+                       VolumeArrayTypes<viskores::Float64, viskores::Float32>::Arrays>>;
+
 
 // Which side of an exact face owns a ray sample? First move forward along the
 // ray; if it lies in the face, symbolically perturb in world +x, then +y, +z.
@@ -474,7 +501,7 @@ template <typename T>
 void IntersectVolumeRays(Ray<T>& rays,
                          LinearBVH& bvh,
                          const MeshConnectivityContainer* mesh,
-                         const viskores::cont::CoordinateSystem& coords)
+                         const VolumeCoordinates& coords)
 {
   viskores::cont::Invoker invoke;
   invoke(BVHTraverser::Intersector{},
@@ -974,6 +1001,9 @@ std::vector<PartialComposite<T>> ConnectivityTracer::AlignedPartialTrace(Ray<T>&
 {
   this->ValidateRayBuffers(rays);
   this->Init();
+  const auto coordinates = this->Coords.GetData().AsArrayHandle<detail::VolumeCoordinates>();
+  const auto scalars =
+    GetScalarFieldArray(this->ScalarField).AsArrayHandle<detail::VolumeScalars>();
   RayOperations::ResetStatus(rays, RAY_EXITED_MESH);
   viskores::cont::Invoker invoke;
   std::vector<PartialComposite<T>> partials;
@@ -989,7 +1019,7 @@ std::vector<PartialComposite<T>> ConnectivityTracer::AlignedPartialTrace(Ray<T>&
     invoke(detail::VolumeBounds{},
            viskores::cont::ArrayHandleIndex(this->GetNumberOfMeshCells()),
            this->MeshContainer,
-           this->Coords,
+           coordinates,
            bounds.xmins,
            bounds.ymins,
            bounds.zmins,
@@ -998,7 +1028,7 @@ std::vector<PartialComposite<T>> ConnectivityTracer::AlignedPartialTrace(Ray<T>&
            bounds.zmaxs);
     hexBVH.SetData(bounds);
     hexBVH.Construct();
-    detail::IntersectVolumeRays(rays, hexBVH, this->MeshContainer, this->Coords);
+    detail::IntersectVolumeRays(rays, hexBVH, this->MeshContainer, coordinates);
   }
   else
   {
@@ -1021,7 +1051,7 @@ std::vector<PartialComposite<T>> ConnectivityTracer::AlignedPartialTrace(Ray<T>&
              this->MeshContainer,
              groups);
     }
-    invoke(detail::CanonicalTriangle{}, input, this->Coords, triangles);
+    invoke(detail::CanonicalTriangle{}, input, coordinates, triangles);
     faces.SetUseWaterTight(true);
     faces.SetData(this->Coords, triangles);
     faces.IntersectRays(rays, true);
@@ -1035,7 +1065,7 @@ std::vector<PartialComposite<T>> ConnectivityTracer::AlignedPartialTrace(Ray<T>&
          rays.HitIdx,
          rays.Status,
          &this->Locator,
-         this->Coords,
+         coordinates,
          this->MeshContainer);
   RayOperations::CompactActiveRays(rays);
   while (rays.NumRays)
@@ -1046,7 +1076,7 @@ std::vector<PartialComposite<T>> ConnectivityTracer::AlignedPartialTrace(Ray<T>&
     viskores::cont::ArrayCopy(rays.Distance, partial.EntryDistances);
     invoke(detail::AdvanceInterval{}, partial.EntryDistances, rays.MinDistance);
     if (cellFaces)
-      detail::IntersectVolumeRays(rays, hexBVH, this->MeshContainer, this->Coords);
+      detail::IntersectVolumeRays(rays, hexBVH, this->MeshContainer, coordinates);
     else
       faces.IntersectRays(rays, true);
     viskores::cont::ArrayCopy(rays.Distance, partial.Distances);
@@ -1060,8 +1090,8 @@ std::vector<PartialComposite<T>> ConnectivityTracer::AlignedPartialTrace(Ray<T>&
            partial.Distances,
            rays.MaxDistance,
            rays.Status,
-           this->Coords,
-           GetScalarFieldArray(this->ScalarField),
+           coordinates,
+           scalars,
            this->GhostField.GetData().ExtractComponent<viskores::UInt8>(0),
            this->MeshContainer,
            &this->Locator,
