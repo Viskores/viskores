@@ -47,7 +47,8 @@ struct Cylinder : public Geometry
                       const viskores::cont::ArrayHandle<viskores::Vec4f_32>& colorMap,
                       const viskores::IdComponent2& colorMapSize,
                       const viskores::cont::ArrayHandle<viskores::Range>& fieldRanges,
-                      const Instance* instance = nullptr) const override;
+                      const Instance* instance = nullptr,
+                      const Image2DSampler* imageSampler = nullptr) const override;
 
 private:
   viskores::UInt8 ParseCaps(const std::string& caps);

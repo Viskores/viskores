@@ -32,7 +32,6 @@ set (sources
   scene/surface/geometry/Geometry.cpp
   scene/surface/material/Material.cpp
   scene/surface/material/sampler/Image1DSampler.cpp
-  scene/surface/material/sampler/Image2DSampler.cpp
   scene/surface/material/sampler/Sampler.cpp
   scene/volume/Volume.cpp
   scene/volume/spatial_field/SpatialField.cpp
@@ -42,6 +41,7 @@ set (sources
   )
 
 set(device_sources
+  scene/surface/material/sampler/Image2DSampler.cpp
   scene/Instance.cpp
   scene/surface/material/MatteMaterial.cpp
   array/ArrayConversion.cpp

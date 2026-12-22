@@ -17,10 +17,13 @@
 namespace viskores_device
 {
 
+struct Image2DSampler;
+
 struct ColorMap
 {
   viskores::cont::ArrayHandle<viskores::Vec4f_32> colors;
   viskores::IdComponent2 size;
+  const Image2DSampler* imageSampler{ nullptr };
   Mat4f_32 inFieldTransform;
   viskores::Vec4f_32 inFieldOffset;
 };

@@ -20,6 +20,8 @@
 namespace viskores_device
 {
 
+struct Sampler;
+
 struct Surface : public Object
 {
   Surface(ViskoresDeviceGlobalState* s);
@@ -52,6 +54,9 @@ private:
 
   viskores::cont::DataSet m_dataSet;
   viskores::cont::Field m_field;
+  // Retain and observe the sampler while its surface colors are cached.
+  helium::ChangeObserverPtr<Sampler> m_imageSamplerOwner;
+  const Image2DSampler* m_imageSampler{ nullptr };
   viskores::cont::ArrayHandle<viskores::Vec4f_32> m_colorMap;
   viskores::IdComponent2 m_colorMapSize;
   viskores::cont::ArrayHandle<viskores::Range> m_fieldRanges;

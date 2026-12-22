@@ -19,6 +19,7 @@ Surface::Surface(ViskoresDeviceGlobalState* s)
   : Object(ANARI_SURFACE, s)
   , m_geometry(this)
   , m_material(this)
+  , m_imageSamplerOwner(this)
 {
 }
 
@@ -45,6 +46,8 @@ void Surface::finalize()
     return;
   }
 
+  this->m_imageSampler = nullptr;
+  this->m_imageSamplerOwner = nullptr;
   this->m_dataSet = this->m_geometry->getDataSet();
 
   const auto* matte = dynamic_cast<const MatteMaterial*>(this->m_material.get());
@@ -63,6 +66,15 @@ void Surface::finalize()
   this->m_material->getColors(this->m_dataSet, this->m_field, colorMap);
   this->m_colorMap = colorMap.colors;
   this->m_colorMapSize = colorMap.size;
+  this->m_imageSampler = colorMap.imageSampler;
+  if (this->m_imageSampler)
+  {
+    if (matte)
+      this->m_imageSamplerOwner = matte->sampler();
+    // Image samplers transform normalized UVs after interpolation, not field ranges.
+    this->m_fieldRanges.AllocateAndFill(2, viskores::Range(0.f, 1.f));
+    return;
+  }
 
   if ((colorMap.inFieldTransform(0, 1) != 0) || (colorMap.inFieldTransform(0, 2) != 0) ||
       (colorMap.inFieldTransform(1, 0) != 0) || (colorMap.inFieldTransform(1, 2) != 0))
@@ -130,7 +142,8 @@ void Surface::render(viskores::rendering::Canvas& canvas,
                            this->m_colorMap,
                            this->m_colorMapSize,
                            this->m_fieldRanges,
-                           instance);
+                           instance,
+                           this->m_imageSampler);
 }
 
 viskores::Bounds Surface::bounds() const

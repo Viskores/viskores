@@ -10,6 +10,7 @@
 
 #include "Cylinder.h"
 #include "scene/Instance.h"
+#include "scene/surface/material/sampler/Image2DSampler.h"
 // Viskores
 #include <viskores/CellShape.h>
 #include <viskores/cont/Algorithm.h>
@@ -186,7 +187,8 @@ void Cylinder::render(viskores::rendering::Canvas& canvas,
                       const viskores::cont::ArrayHandle<viskores::Vec4f_32>& colorMap,
                       const viskores::IdComponent2& colorMapSize,
                       const viskores::cont::ArrayHandle<viskores::Range>& fieldRanges,
-                      const Instance* instance) const
+                      const Instance* instance,
+                      const Image2DSampler* imageSampler) const
 {
   viskores::rendering::raytracing::RayTracer tracer;
 
@@ -217,7 +219,15 @@ void Cylinder::render(viskores::rendering::Canvas& canvas,
     instance->toObjectSpace(rays);
 
   tracer.SetField(field, fieldRanges);
-  tracer.SetColorMap(colorMap, colorMapSize);
+  if (imageSampler)
+  {
+    // Preserve the tracer's lighting while sampling the image at the hit UV below.
+    viskores::cont::ArrayHandle<viskores::Vec4f_32> white;
+    white.AllocateAndFill(1, viskores::Vec4f_32(1.f));
+    tracer.SetColorMap(white);
+  }
+  else
+    tracer.SetColorMap(colorMap, colorMapSize);
   tracer.SetShadingOn(true);
   if (instance && !instance->xfmIsIdentity())
     tracer.Render(rays, rayCamera.GetPosition(), instance->matrix());
@@ -225,6 +235,9 @@ void Cylinder::render(viskores::rendering::Canvas& canvas,
     tracer.Render(rays, rayCamera.GetPosition());
   if (instance)
     instance->toWorldSpace(rays);
+
+  if (imageSampler)
+    imageSampler->shade(rays, colorMap, colorMapSize);
 
   canvasRT->WriteToCanvas(rays, rays.Buffers.at(0).Buffer, camera);
 }
