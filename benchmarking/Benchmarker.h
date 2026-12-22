@@ -311,12 +311,8 @@ private:
     {
       std::ostringstream name;
       name << this->BenchName << "<" << viskores::cont::TypeToString<P>() << ">";
-      // Use the public RegisterBenchmark API, which is stable across all
-      // supported versions of Google Benchmark. The internal
-      // RegisterBenchmarkInternal signature changed between benchmark 1.8 and
-      // 1.9 (raw pointer vs std::unique_ptr), so it cannot be used portably.
-      auto* bm =
-        ::benchmark::RegisterBenchmark(name.str(), BenchType<P>::GetFunction());
+      // Keep Apply callbacks compatible with the type returned by RegisterBenchmark.
+      auto bm = ::benchmark::RegisterBenchmark(name.str().c_str(), BenchType<P>::GetFunction());
       this->Apply(bm);
 
       // Always use manual time with viskores::cont::Timer to capture CUDA times accurately.

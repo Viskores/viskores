@@ -62,6 +62,8 @@ public:
   VISKORES_CONT
   void Construct();
 
+  /// Sets the source AABBs and invalidates the constructed hierarchy. Call
+  /// Construct again after changing the source data.
   VISKORES_CONT
   void SetData(AABBs& aabbs);
 

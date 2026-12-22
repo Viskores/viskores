@@ -10,11 +10,14 @@
 #define viskores_rendering_raytracing_Ray_Operations_h
 
 #include <viskores/Matrix.h>
+#include <viskores/cont/ErrorBadValue.h>
 #include <viskores/rendering/raytracing/Camera.h>
 #include <viskores/rendering/raytracing/ChannelBufferOperations.h>
 #include <viskores/rendering/raytracing/Ray.h>
 #include <viskores/rendering/raytracing/Worklets.h>
 #include <viskores/rendering/raytracing/viskores_rendering_raytracing_export.h>
+
+#include <limits>
 
 namespace viskores
 {
@@ -62,8 +65,8 @@ public:
   {
     VISKORES_ASSERT(width > 0);
     VISKORES_ASSERT(height > 0);
-    DoubleInvHeight = 2.f / static_cast<viskores::Float32>(height);
-    DoubleInvWidth = 2.f / static_cast<viskores::Float32>(width);
+    this->DoubleInvHeight = 2.f / static_cast<viskores::Float32>(height);
+    this->DoubleInvWidth = 2.f / static_cast<viskores::Float32>(width);
   }
 
   using ControlSignature = void(FieldIn, FieldInOut, FieldIn, WholeArrayIn);
@@ -76,22 +79,22 @@ public:
                                 const DepthPortalType& depths) const
   {
     viskores::Vec4f_32 position;
-    position[0] = static_cast<viskores::Float32>(pixelId % Width);
-    position[1] = static_cast<viskores::Float32>(pixelId / Width);
+    position[0] = static_cast<viskores::Float32>(pixelId % this->Width);
+    position[1] = static_cast<viskores::Float32>(pixelId / this->Width);
     position[2] = static_cast<viskores::Float32>(depths.Get(pixelId));
     position[3] = 1;
     // transform into normalized device coordinates (-1,1)
-    position[0] = position[0] * DoubleInvWidth - 1.f;
-    position[1] = position[1] * DoubleInvHeight - 1.f;
+    position[0] = position[0] * this->DoubleInvWidth - 1.f;
+    position[1] = position[1] * this->DoubleInvHeight - 1.f;
     position[2] = 2.f * position[2] - 1.f;
     // offset so we don't go all the way to the same point
     position[2] -= 0.00001f;
-    position = viskores::MatrixMultiply(InverseProjView, position);
+    position = viskores::MatrixMultiply(this->InverseProjView, position);
     viskores::Vec3f_32 p;
     p[0] = position[0] / position[3];
     p[1] = position[1] / position[3];
     p[2] = position[2] / position[3];
-    p = p - origin;
+    p = p - this->Origin;
 
 
     maxDistance = viskores::Magnitude(p);
@@ -288,48 +291,57 @@ public:
   }
 
   template <typename T>
-  static void Resize(Ray<T>& rays, const viskores::Int32 newSize)
+  static void Resize(Ray<T>& rays, const viskores::Id newSize)
   {
+    if (newSize < 0)
+      throw viskores::cont::ErrorBadValue("Ray resize: size cannot be negative");
     if (newSize == rays.NumRays)
       return; //nothing to do
 
-    rays.NumRays = newSize;
+    // Check every channel allocation before resizing any of the ray arrays.
+    for (const auto& buffer : rays.Buffers)
+    {
+      const viskores::Id numChannels = buffer.GetNumChannels();
+      if (numChannels < 1 || newSize > std::numeric_limits<viskores::Id>::max() / numChannels)
+        throw viskores::cont::ErrorBadValue("Ray resize: channel buffer length overflows Id");
+    }
 
     if (rays.IntersectionDataEnabled)
     {
-      rays.IntersectionX.Allocate(rays.NumRays);
-      rays.IntersectionY.Allocate(rays.NumRays);
-      rays.IntersectionZ.Allocate(rays.NumRays);
+      rays.IntersectionX.Allocate(newSize);
+      rays.IntersectionY.Allocate(newSize);
+      rays.IntersectionZ.Allocate(newSize);
 
-      rays.U.Allocate(rays.NumRays);
-      rays.V.Allocate(rays.NumRays);
-      rays.TextureR.Allocate(rays.NumRays);
-      rays.TextureS.Allocate(rays.NumRays);
+      rays.U.Allocate(newSize);
+      rays.V.Allocate(newSize);
+      rays.TextureR.Allocate(newSize);
+      rays.TextureS.Allocate(newSize);
 
-      rays.NormalX.Allocate(rays.NumRays);
-      rays.NormalY.Allocate(rays.NumRays);
-      rays.NormalZ.Allocate(rays.NumRays);
+      rays.NormalX.Allocate(newSize);
+      rays.NormalY.Allocate(newSize);
+      rays.NormalZ.Allocate(newSize);
     }
 
-    rays.OriginX.Allocate(rays.NumRays);
-    rays.OriginY.Allocate(rays.NumRays);
-    rays.OriginZ.Allocate(rays.NumRays);
+    rays.OriginX.Allocate(newSize);
+    rays.OriginY.Allocate(newSize);
+    rays.OriginZ.Allocate(newSize);
 
-    rays.DirX.Allocate(rays.NumRays);
-    rays.DirY.Allocate(rays.NumRays);
-    rays.DirZ.Allocate(rays.NumRays);
+    rays.DirX.Allocate(newSize);
+    rays.DirY.Allocate(newSize);
+    rays.DirZ.Allocate(newSize);
 
-    rays.Distance.Allocate(rays.NumRays);
-    rays.MinDistance.Allocate(rays.NumRays);
-    rays.MaxDistance.Allocate(rays.NumRays);
-    rays.Status.Allocate(rays.NumRays);
-    rays.HitIdx.Allocate(rays.NumRays);
-    rays.PixelIdx.Allocate(rays.NumRays);
+    rays.Distance.Allocate(newSize);
+    rays.MinDistance.Allocate(newSize);
+    rays.MaxDistance.Allocate(newSize);
+    rays.Status.Allocate(newSize);
+    rays.HitIdx.Allocate(newSize);
+    rays.PixelIdx.Allocate(newSize);
 
     for (auto&& buffer : rays.Buffers)
     {
-      buffer.Resize(rays.NumRays);
+      buffer.Resize(newSize);
     }
+    rays.NumRays = newSize;
   }
 
   template <typename T>

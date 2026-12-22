@@ -53,9 +53,9 @@ public:
     {
       return;
     }
-    viskores::Id inIndex = index * NumChannels;
-    viskores::Id outIndex = offset * NumChannels;
-    for (viskores::Int32 i = 0; i < NumChannels; ++i)
+    viskores::Id inIndex = index * this->NumChannels;
+    viskores::Id outIndex = offset * this->NumChannels;
+    for (viskores::Int32 i = 0; i < this->NumChannels; ++i)
     {
       BOUNDS_CHECK(inBuffer, inIndex + i);
       BOUNDS_CHECK(outBuffer, outIndex + i);
@@ -82,7 +82,7 @@ public:
                                 const PortalType& source,
                                 const viskores::Id& index) const
   {
-    outValue = source.Get(index % NumChannels);
+    outValue = source.Get(index % this->NumChannels);
   }
 }; //class InitBuffer
 
@@ -97,6 +97,9 @@ public:
                       viskores::cont::ArrayHandle<UInt8>& masks,
                       const viskores::Id& newSize)
   {
+    // Masks must cover the input, and compaction cannot produce more values than it consumes.
+    if (newSize < 0 || newSize > buffer.Size || masks.GetNumberOfValues() != buffer.Size)
+      throw viskores::cont::ErrorBadValue("ChannelBuffer compact: sizes do not match");
     viskores::cont::ArrayHandle<viskores::Id> offsets;
     offsets.Allocate(buffer.Size);
     viskores::cont::ArrayHandleCast<viskores::Id, viskores::cont::ArrayHandle<viskores::UInt8>>
@@ -104,7 +107,8 @@ public:
     viskores::cont::Algorithm::ScanExclusive(castedMasks, offsets);
 
     viskores::cont::ArrayHandle<Precision> compactedBuffer;
-    compactedBuffer.Allocate(newSize * buffer.NumChannels);
+    compactedBuffer.Allocate(
+      ChannelBuffer<Precision>::CheckedBufferLength(newSize, buffer.NumChannels));
 
     viskores::worklet::DispatcherMapField<detail::CompactBuffer> dispatcher(
       detail::CompactBuffer(buffer.NumChannels));
