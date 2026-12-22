@@ -263,8 +263,8 @@ int UnitTestANARIMPIDevice(int argc, char* argv[])
   // This entry point checks loading before Testing::Run can initialize MPI.
   if (!isViskoresTestDevice())
   {
-    std::cout << "Skipping Viskores-specific MPI device checks for another ANARI library\n";
-    return 255;
+    // Initialize and shut down the selected backend even when this test is skipped.
+    return viskores::cont::testing::Testing::Run(requireViskoresTestDevice, argc, argv);
   }
   for (int i = 1; i < argc; ++i)
     CheckLifecycle = CheckLifecycle || std::strcmp(argv[i], "--mpi-lifecycle") == 0;

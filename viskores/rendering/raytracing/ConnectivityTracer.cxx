@@ -1002,8 +1002,8 @@ std::vector<PartialComposite<T>> ConnectivityTracer::AlignedPartialTrace(Ray<T>&
   this->ValidateRayBuffers(rays);
   this->Init();
   const auto coordinates = this->Coords.GetData().AsArrayHandle<detail::VolumeCoordinates>();
-  const auto scalars =
-    GetScalarFieldArray(this->ScalarField).AsArrayHandle<detail::VolumeScalars>();
+  detail::VolumeScalars scalars;
+  GetScalarFieldArray(this->ScalarField).AsArrayHandle(scalars);
   RayOperations::ResetStatus(rays, RAY_EXITED_MESH);
   viskores::cont::Invoker invoke;
   std::vector<PartialComposite<T>> partials;
