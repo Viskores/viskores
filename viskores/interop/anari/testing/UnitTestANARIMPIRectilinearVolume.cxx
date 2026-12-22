@@ -7,6 +7,7 @@
 //============================================================================
 #include "ANARITestCommon.h"
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <sstream>
@@ -34,6 +35,22 @@ bool AmrOnly = false, AmrSerial = false, AutomaticAMR = false;
 constexpr unsigned int Width = 96, Height = 72;
 constexpr float Opacity = .2f, CameraX = .37f, CameraY = .13f, ViewHeight = 3.2f;
 int WorldSize = 1;
+bool ProfileRectilinear = false;
+void ProfileStage(MPI_Comm comm,
+                  const std::string& name,
+                  const char* stage,
+                  std::chrono::steady_clock::time_point& start)
+{
+  if (!ProfileRectilinear)
+    return;
+  const auto now = std::chrono::steady_clock::now();
+  int rank = 0;
+  MPI_Comm_rank(comm, &rank);
+  if (rank == 0)
+    std::cerr << "rectilinear case=" << name << " stage=" << stage
+              << " seconds=" << std::chrono::duration<double>(now - start).count() << std::endl;
+  start = now;
+}
 double MaxAnalyticColorError = 0., MaxAnalyticDepthError = 0.;
 std::size_t AnalyticRays = 0;
 struct Image
@@ -682,15 +699,20 @@ void CheckImage(anari_cpp::Device device,
   int rank = 0, size = 1;
   MPI_Comm_rank(comm, &rank);
   MPI_Comm_size(comm, &size);
+  auto phase = std::chrono::steady_clock::now();
+  ProfileStage(comm, name, "begin-check", phase);
   const auto actual = Render(device, frame, rank == 0);
+  ProfileStage(comm, name, "mpi-render", phase);
   bool error = true;
   anari_cpp::getProperty(device, frame, "viskores.mpi.error", error);
   CheckAll(comm, !error, "Native MPI rectilinear frame failed");
   bool ok = true;
   if (rank == 0)
   {
-    const auto serial = Reference(device, global, options, false),
-               hex = Reference(device, global, options, true);
+    const auto serial = Reference(device, global, options, false);
+    ProfileStage(comm, name, "serial-reference", phase);
+    const auto hex = Reference(device, global, options, true);
+    ProfileStage(comm, name, "hex-reference", phase);
     float color = 0.f, depth = 0.f, hcolor = 0.f, hdepth = 0.f;
     std::size_t masks = 0, hmasks = 0;
     ok = Equal(serial, actual, color, depth, masks) && Equal(hex, actual, hcolor, hdepth, hmasks);
@@ -719,6 +741,7 @@ void CheckImage(anari_cpp::Device device,
         ok = ok && actual.Depths[at] == viskores::Infinity32();
       ok = ok && MaxAnalyticColorError < 3.e-5 && MaxAnalyticDepthError < 3.e-5;
     }
+    ProfileStage(comm, name, "compare-and-oracle", phase);
     ok = Save(name + "-mpi", actual) && Save(name + "-serial", serial) && ok;
     const auto path = viskores::cont::testing::Testing::WriteDirPath(
       std::string(AMRBenchmark      ? "interop/anari/amr-scalability/n"
@@ -734,6 +757,7 @@ void CheckImage(anari_cpp::Device device,
     ok = ok && bool(metrics);
     std::cout << name << ": ranks=" << size << ", color=" << color << ", depth=" << depth
               << ", hex=" << hcolor << ", masks=" << masks << ", ok=" << ok << '\n';
+    ProfileStage(comm, name, "write-images-and-metrics", phase);
   }
   CheckAll(comm, ok, "MPI rectilinear output differs from Serial/hex/analytic reference");
 }
@@ -746,6 +770,8 @@ void RunCase(anari_cpp::Device device,
   int rank = 0, size = 1;
   MPI_Comm_rank(comm, &rank);
   MPI_Comm_size(comm, &size);
+  auto phase = std::chrono::steady_clock::now();
+  ProfileStage(comm, name, "begin-case", phase);
   std::vector<anari_cpp::Volume> volumes;
   bool valid = true;
   for (int domain = 0; domain < (options.MultipleDomains ? 2 : 1); ++domain)
@@ -774,7 +800,9 @@ void RunCase(anari_cpp::Device device,
   auto world = World(device, volumes, options.Transformed, options.Opaque && rank == size - 1);
   auto frame =
     Frame(device, world, &comm, options.Perspective, options.View, options.Near, &options);
+  ProfileStage(comm, name, "prepare", phase);
   CheckImage(device, comm, frame, global, options, name);
+  phase = std::chrono::steady_clock::now();
   const auto before = Render(device, frame, rank == 0);
   for (auto volume : volumes)
   {
@@ -787,6 +815,7 @@ void RunCase(anari_cpp::Device device,
     for (std::size_t i = 0; i < zero.Depths.size(); ++i)
       same = same && before.Depths[i] == zero.Depths[i] &&
         (options.Opaque || test_equal(zero.Colors[i], zero.Colors[0], 2.e-6f));
+  ProfileStage(comm, name, "repeat-and-zero-opacity", phase);
   CheckAll(comm, same, "Zero opacity must preserve MPI rectilinear geometric entry depth");
   anari_cpp::release(device, frame);
   anari_cpp::release(device, world);
@@ -1734,6 +1763,7 @@ void BenchmarkAMR(anari_cpp::Device device)
 
 void RunTests()
 {
+  ProfileRectilinear = std::getenv("VISKORES_TEST_PROFILE_RECTILINEAR") != nullptr;
   auto device = loadANARIDevice();
   if (AMRBenchmark)
   {

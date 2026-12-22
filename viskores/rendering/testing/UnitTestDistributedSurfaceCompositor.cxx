@@ -17,6 +17,10 @@
 #include <viskores/thirdparty/diy/diy.h>
 
 #include <cmath>
+#include <iostream>
+#ifdef VISKORES_TEST_RAW_MPI
+#include <mpi.h>
+#endif
 #include <vector>
 
 namespace
@@ -59,7 +63,32 @@ void RenderLocalPartition(viskores::Id rank,
 
 void DistributedSurfaceCompositorTest()
 {
+#ifdef VISKORES_TEST_RAW_MPI
+  int initialized = 0;
+  MPI_Initialized(&initialized);
+  VISKORES_TEST_ASSERT(initialized, "Test framework did not initialize raw MPI");
+#endif
+  const viskoresdiy::mpi::communicator world;
+  const auto& tracked = viskores::cont::EnvironmentTracker::GetCommunicator();
+#ifdef VISKORES_TEST_RAW_MPI
+  int worldRank = 0, worldSize = 1;
+  MPI_Comm_rank(MPI_COMM_WORLD, &worldRank);
+  MPI_Comm_size(MPI_COMM_WORLD, &worldSize);
+  std::cout << "Compositor communicator: raw=" << worldRank << '/' << worldSize
+            << ", DIY=" << world.rank() << '/' << world.size() << ", tracked=" << tracked.rank()
+            << '/' << tracked.size() << std::endl;
+  VISKORES_TEST_ASSERT(worldSize >= 2, "MPI launcher/library provided a singleton world");
+  VISKORES_TEST_ASSERT(world.size() == worldSize && world.rank() == worldRank,
+                       "DIY world differs from raw MPI; check MPI/nompi linkage");
+#else
+  std::cout << "Compositor communicator: DIY=" << world.rank() << '/' << world.size()
+            << ", tracked=" << tracked.rank() << '/' << tracked.size() << std::endl;
+#endif
+  // Bind the application's communicator explicitly, as in the distributed-systems guide.
+  viskores::cont::EnvironmentTracker::SetCommunicator(world);
   const auto& comm = viskores::cont::EnvironmentTracker::GetCommunicator();
+  VISKORES_TEST_ASSERT(comm.size() == world.size() && comm.rank() == world.rank(),
+                       "EnvironmentTracker did not retain the supplied MPI communicator");
   VISKORES_TEST_ASSERT(comm.size() >= 2, "Distributed compositor needs at least two ranks");
 
   viskores::rendering::Camera camera;

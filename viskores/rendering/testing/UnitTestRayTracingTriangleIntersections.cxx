@@ -6,11 +6,17 @@
 //  Certificate of Origin Version 1.1 (DCO 1.1) as stated in DCO.txt.
 //============================================================================
 
+#include <viskores/cont/ArrayCopy.h>
 #include <viskores/cont/ArrayHandleBasic.h>
 #include <viskores/cont/ArrayHandleIndex.h>
 #include <viskores/cont/Invoker.h>
 #include <viskores/cont/testing/Testing.h>
+#include <viskores/rendering/raytracing/BVHTraverser.h>
 #include <viskores/rendering/raytracing/TriangleIntersections.h>
+#include <viskores/rendering/raytracing/TriangleIntersector.h>
+
+#include <cstring>
+#include <iostream>
 #include <viskores/worklet/WorkletMapField.h>
 
 namespace
@@ -77,9 +83,155 @@ void TestFloat64SharedEdge()
   }
 }
 
+// Use the same uploaded inputs as the failing texture test, without BVH traversal.
+struct MollerProbe : viskores::worklet::WorkletMapField
+{
+  using ControlSignature = void(FieldIn, FieldIn, WholeArrayIn, WholeArrayIn, FieldOut);
+  using ExecutionSignature = void(_1, _2, _3, _4, _5);
+
+  template <typename Points, typename Triangles>
+  VISKORES_EXEC void operator()(const viskores::Vec3f_32& origin,
+                                const viskores::Vec3f_32& direction,
+                                const Points& points,
+                                const Triangles& triangles,
+                                viskores::Vec3f_32& result) const
+  {
+    if (origin != viskores::Vec3f_32(.25f, .25f, 1.f) ||
+        direction != viskores::Vec3f_32(0.f, 0.f, -1.f) ||
+        triangles.Get(0) != viskores::Id4(0, 0, 1, 2) ||
+        points.Get(0) != viskores::Vec3f_32(0.f, 0.f, 0.f) ||
+        points.Get(1) != viskores::Vec3f_32(1.f, 0.f, 0.f) ||
+        points.Get(2) != viskores::Vec3f_32(0.f, 1.f, 0.f))
+    {
+      this->RaiseError("Triangle probe received incorrect device inputs");
+      return;
+    }
+    result = viskores::Vec3f_32(-1.f, 0.f, 0.f);
+    viskores::rendering::raytracing::Moller{}.IntersectTri(points.Get(0),
+                                                           points.Get(1),
+                                                           points.Get(2),
+                                                           direction,
+                                                           result[0],
+                                                           result[1],
+                                                           result[2],
+                                                           origin);
+  }
+};
+
+struct BVHProbe : viskores::worklet::WorkletMapField
+{
+  using ControlSignature = void(FieldIn, FieldIn, WholeArrayIn, WholeArrayIn, FieldOut);
+  using ExecutionSignature = void(_1, _2, _3, _4, _5);
+
+  template <typename Nodes, typename Leaves>
+  VISKORES_EXEC void operator()(const viskores::Vec3f_32& origin,
+                                const viskores::Vec3f_32& direction,
+                                const Nodes& nodes,
+                                const Leaves& leaves,
+                                viskores::Vec<viskores::Id, 6>& result) const
+  {
+    result = viskores::Vec<viskores::Id, 6>(-1);
+    if (nodes.GetNumberOfValues() != 4 || leaves.GetNumberOfValues() != 4)
+    {
+      this->RaiseError("Singleton BVH must have one root and two leaf records");
+      return;
+    }
+    viskores::Vec3f_32 inverse;
+    for (int axis = 0; axis < 3; ++axis)
+      inverse[axis] = 1.f / (viskores::Abs(direction[axis]) < 1.e-8f ? 1.e-8f : direction[axis]);
+    bool left = false, right = false;
+    viskores::rendering::raytracing::IntersectAABB(
+      nodes, 0, origin * inverse, inverse, 10.f, left, right, 0.f);
+    result[0] = left;
+    result[1] = right;
+    const auto children = nodes.Get(3);
+    for (int child = 0; child < 2; ++child)
+    {
+      viskores::Int32 index;
+      memcpy(&index, &children[child], sizeof(index));
+      result[child + 2] = index;
+      // Check the encoded offset before dereferencing potentially corrupt GPU data.
+      if (index != -1 && index != -3)
+      {
+        // Retain the decoded value for the host diagnostic without dereferencing it.
+        return;
+      }
+      const viskores::Id offset = -viskores::Id(index) - 1;
+      if (leaves.Get(offset) != 1)
+      {
+        this->RaiseError("Singleton BVH leaf must contain exactly one primitive");
+        return;
+      }
+      result[child + 4] = leaves.Get(offset + 1);
+    }
+  }
+};
+
+class ProbeIntersector : public viskores::rendering::raytracing::TriangleIntersector
+{
+public:
+  const viskores::rendering::raytracing::LinearBVH& GetBVH() const { return this->BVH; }
+};
+
+void TestFloat32TrianglePipeline()
+{
+  auto points = viskores::cont::make_ArrayHandle({ viskores::Vec3f_32(0.f, 0.f, 0.f),
+                                                   viskores::Vec3f_32(1.f, 0.f, 0.f),
+                                                   viskores::Vec3f_32(0.f, 1.f, 0.f) });
+  auto triangles = viskores::cont::make_ArrayHandle({ viskores::Id4(0, 0, 1, 2) });
+  ProbeIntersector intersector;
+  intersector.SetData(viskores::cont::CoordinateSystem("coordinates", points), triangles);
+  viskores::rendering::raytracing::Ray<viskores::Float32> rays;
+  rays.NumRays = 1;
+  viskores::cont::ArrayCopy(viskores::cont::make_ArrayHandle({ viskores::Vec3f_64(.25, .25, 1.) }),
+                            rays.Origin);
+  viskores::cont::ArrayCopy(viskores::cont::make_ArrayHandle({ viskores::Vec3f_64(0., 0., -1.) }),
+                            rays.Dir);
+  rays.MinDistance.AllocateAndFill(1, 0.f);
+  rays.MaxDistance.AllocateAndFill(1, 10.f);
+  viskores::cont::ArrayHandle<viskores::Vec3f_32> primitive;
+  viskores::cont::Invoker invoke;
+  invoke(MollerProbe{}, rays.Origin, rays.Dir, points, triangles, primitive);
+  const auto hit = primitive.ReadPortal().Get(0);
+  std::cout << "Float32 Moller probe: Id bytes=" << sizeof(viskores::Id) << ", distance/U/V=" << hit
+            << std::endl;
+  VISKORES_TEST_ASSERT(test_equal(hit, viskores::Vec3f_32(1.f, .25f, .25f)),
+                       "Direct device Moller intersection failed before BVH traversal");
+
+  const auto& bvh = intersector.GetBVH();
+  viskores::cont::ArrayHandle<viskores::Vec<viskores::Id, 6>> nodes;
+  invoke(BVHProbe{}, rays.Origin, rays.Dir, bvh.FlatBVH, bvh.Leafs, nodes);
+  const auto probe = nodes.ReadPortal().Get(0);
+  std::cout << "Singleton BVH probe: left/right hit, child offsets, primitive IDs=" << probe
+            << std::endl;
+  const auto root = bvh.FlatBVH.ReadPortal();
+  for (viskores::Id i = 0; i < 3; ++i)
+    std::cout << "BVH bounds record " << i << ": " << root.Get(i) << std::endl;
+  VISKORES_TEST_ASSERT(probe[0] == 1 && probe[1] == 1,
+                       "Device AABB traversal rejected the singleton triangle bounds");
+  VISKORES_TEST_ASSERT(probe[2] != probe[3] && probe[4] == 0 && probe[5] == 0,
+                       "Device BVH leaf references do not identify the input triangle");
+  for (bool waterTight : { false, true })
+  {
+    intersector.SetUseWaterTight(waterTight);
+    rays.Status.AllocateAndFill(1, RAY_ACTIVE);
+    intersector.IntersectRays(rays);
+    const auto index = rays.HitIdx.ReadPortal().Get(0);
+    std::cout << "Full triangle traversal: waterTight=" << waterTight << ", hit=" << index
+              << std::endl;
+    VISKORES_TEST_ASSERT(index == 0,
+                         "Full device traversal failed after primitive/BVH probes passed");
+    VISKORES_TEST_ASSERT(test_equal(rays.Distance.ReadPortal().Get(0), 1.f) &&
+                           test_equal(rays.U.ReadPortal().Get(0), .25f) &&
+                           test_equal(rays.V.ReadPortal().Get(0), .25f),
+                         "Full device traversal returned incorrect distance or barycentrics");
+  }
+}
+
 void RunTests()
 {
   TestFloat64SharedEdge();
+  TestFloat32TrianglePipeline();
 }
 
 } // namespace
