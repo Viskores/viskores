@@ -14,8 +14,8 @@ find_package(Viskores REQUIRED QUIET)
 
 if (TARGET viskores::filter_scalar_topology)
   add_executable(ContourTreeMesh2D ContourTreeMesh2D.cxx)
-  target_link_libraries(ContourTreeMesh2D viskores::filter_core viskores::filter_scalar_topology)
+  target_link_libraries(ContourTreeMesh2D PRIVATE viskores::filter_core viskores::filter_scalar_topology)
 
   add_executable(ContourTreeMesh3D ContourTreeMesh3D.cxx)
-  target_link_libraries(ContourTreeMesh3D viskores::filter_core viskores::filter_scalar_topology)
+  target_link_libraries(ContourTreeMesh3D PRIVATE viskores::filter_core viskores::filter_scalar_topology)
 endif()
