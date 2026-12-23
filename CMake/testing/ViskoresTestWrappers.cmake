@@ -215,8 +215,12 @@ function(viskores_unit_tests)
     set(test_prog "UnitTests_${kit}")
   endif()
 
-  # For Testing Purposes, we will set the default logging level to INFO
-  list(APPEND viskores_default_test_log_level "--viskores-log-level" "INFO")
+  # Use the configured environment's verbosity when CI needs quieter test output.
+  set(viskores_test_log_level INFO)
+  if (NOT "$ENV{VISKORES_LOG_LEVEL}" STREQUAL "")
+    set(viskores_test_log_level "$ENV{VISKORES_LOG_LEVEL}")
+  endif()
+  set(viskores_default_test_log_level "--viskores-log-level" "${viskores_test_log_level}")
 
   # Add the path to the data directory so tests can find and use data files for testing
   list(APPEND Viskores_UT_TEST_ARGS "--viskores-data-dir=${Viskores_SOURCE_DIR}/data/data")
