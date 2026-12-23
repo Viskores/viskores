@@ -689,19 +689,19 @@ Image Reference(anari_cpp::Device device, const Grid& source, const Options& opt
     anari_cpp::release(device, volume);
   return image;
 }
-void CheckImage(anari_cpp::Device device,
-                MPI_Comm comm,
-                anari_cpp::Frame frame,
-                const Grid& global,
-                const Options& options,
-                const std::string& name)
+Image CheckImage(anari_cpp::Device device,
+                 MPI_Comm comm,
+                 anari_cpp::Frame frame,
+                 const Grid& global,
+                 const Options& options,
+                 const std::string& name)
 {
   int rank = 0, size = 1;
   MPI_Comm_rank(comm, &rank);
   MPI_Comm_size(comm, &size);
   auto phase = std::chrono::steady_clock::now();
   ProfileStage(comm, name, "begin-check", phase);
-  const auto actual = Render(device, frame, rank == 0);
+  auto actual = Render(device, frame, rank == 0);
   ProfileStage(comm, name, "mpi-render", phase);
   bool error = true;
   anari_cpp::getProperty(device, frame, "viskores.mpi.error", error);
@@ -760,6 +760,7 @@ void CheckImage(anari_cpp::Device device,
     ProfileStage(comm, name, "write-images-and-metrics", phase);
   }
   CheckAll(comm, ok, "MPI rectilinear output differs from Serial/hex/analytic reference");
+  return actual;
 }
 void RunCase(anari_cpp::Device device,
              MPI_Comm comm,
@@ -801,9 +802,8 @@ void RunCase(anari_cpp::Device device,
   auto frame =
     Frame(device, world, &comm, options.Perspective, options.View, options.Near, &options);
   ProfileStage(comm, name, "prepare", phase);
-  CheckImage(device, comm, frame, global, options, name);
+  const auto before = CheckImage(device, comm, frame, global, options, name);
   phase = std::chrono::steady_clock::now();
-  const auto before = Render(device, frame, rank == 0);
   for (auto volume : volumes)
   {
     anari_cpp::setParameter(device, volume, "opacity", 0.f);
@@ -812,10 +812,13 @@ void RunCase(anari_cpp::Device device,
   const auto zero = Render(device, frame, rank == 0);
   bool same = true;
   if (rank == 0)
-    for (std::size_t i = 0; i < zero.Depths.size(); ++i)
-      same = same && before.Depths[i] == zero.Depths[i] &&
+  {
+    same = before.Depths.size() == zero.Depths.size();
+    for (std::size_t i = 0; same && i < zero.Depths.size(); ++i)
+      same = before.Depths[i] == zero.Depths[i] &&
         (options.Opaque || test_equal(zero.Colors[i], zero.Colors[0], 2.e-6f));
-  ProfileStage(comm, name, "repeat-and-zero-opacity", phase);
+  }
+  ProfileStage(comm, name, "zero-opacity", phase);
   CheckAll(comm, same, "Zero opacity must preserve MPI rectilinear geometric entry depth");
   anari_cpp::release(device, frame);
   anari_cpp::release(device, world);

@@ -171,6 +171,42 @@ public:
                                   const InnerNodePortalType& flatBVH,
                                   const LeafPortalType& leafs) const
     {
+      this->Traverse<false>(dir,
+                            origin,
+                            distance,
+                            minDistance,
+                            maxDistance,
+                            minU,
+                            minV,
+                            hitIndex,
+                            points,
+                            leafIntersector,
+                            flatBVH,
+                            leafs);
+    }
+
+  protected:
+    // Enable tracing only for the singleton traversal regression.
+    template <bool Trace,
+              typename PointPortalType,
+              typename Precision,
+              typename LeafType,
+              typename InnerNodePortalType,
+              typename LeafPortalType>
+    VISKORES_EXEC void Traverse(const viskores::Vec<Precision, 3>& dir,
+                                const viskores::Vec<Precision, 3>& origin,
+                                Precision& distance,
+                                const Precision& minDistance,
+                                const Precision& maxDistance,
+                                Precision& minU,
+                                Precision& minV,
+                                viskores::Id& hitIndex,
+                                const PointPortalType& points,
+                                LeafType& leafIntersector,
+                                const InnerNodePortalType& flatBVH,
+                                const LeafPortalType& leafs,
+                                viskores::Vec<Precision, 10>* trace = nullptr) const
+    {
       Precision closestDistance = maxDistance;
       distance = maxDistance;
       hitIndex = -1;
@@ -198,6 +234,14 @@ public:
           originDir[axis] = dir[axis] == 0. ? origin[axis] : origin[axis] * invDir[axis];
         }
 
+      if constexpr (Trace)
+      {
+        *trace = viskores::Vec<Precision, 10>(-1);
+        (*trace)[0] = minDistance;
+        (*trace)[1] = maxDistance;
+        (*trace)[9] = 0;
+      }
+
       while (currentNode != END_FLAG && !stackOverflow)
       {
         if (currentNode > -1)
@@ -214,6 +258,14 @@ public:
                                            hitRightChild,
                                            minDistance);
 
+          if constexpr (Trace)
+            if (currentNode == 0)
+            {
+              (*trace)[2] = hitLeftChild;
+              (*trace)[3] = hitRightChild;
+              (*trace)[4] = rightCloser;
+            }
+
           if (!hitLeftChild && !hitRightChild)
           {
             currentNode = todo[stackptr];
@@ -226,6 +278,12 @@ public:
             memcpy(&leftChild, &children[0], 4);
             viskores::Int32 rightChild;
             memcpy(&rightChild, &children[1], 4);
+            if constexpr (Trace)
+              if (currentNode == 0)
+              {
+                (*trace)[5] = static_cast<Precision>(leftChild);
+                (*trace)[6] = static_cast<Precision>(rightChild);
+              }
             currentNode = (hitLeftChild) ? leftChild : rightChild;
             if (hitLeftChild && hitRightChild)
             {
@@ -257,6 +315,12 @@ public:
         if (currentNode < 0 && currentNode != barrier) //check register usage
         {
           currentNode = -currentNode - 1; //swap the neg address
+          if constexpr (Trace)
+          {
+            if ((*trace)[9] == 0)
+              (*trace)[7] = static_cast<Precision>(currentNode);
+            ++(*trace)[9];
+          }
           leafIntersector.IntersectLeaf(currentNode,
                                         origin,
                                         dir,
@@ -278,6 +342,8 @@ public:
       // TODO: Report overflow from device code, then rerun affected rays with a traversal strategy
       // that handles arbitrary depth, such as stackless traversal or a spill stack.
 
+      if constexpr (Trace)
+        (*trace)[8] = static_cast<Precision>(hitIndex);
       if (hitIndex != -1)
         distance = closestDistance;
     } // ()

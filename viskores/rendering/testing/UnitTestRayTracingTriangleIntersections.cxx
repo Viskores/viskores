@@ -202,6 +202,37 @@ struct KnownHitExec : viskores::cont::ExecutionObjectBase
   }
 };
 
+struct TraversalTrace : viskores::rendering::raytracing::BVHTraverser::Intersector
+{
+  using ControlSignature = void(FieldIn,
+                                FieldIn,
+                                FieldIn,
+                                FieldIn,
+                                WholeArrayIn,
+                                ExecObject,
+                                WholeArrayIn,
+                                WholeArrayIn,
+                                FieldOut);
+  using ExecutionSignature = void(_1, _2, _3, _4, _5, _6, _7, _8, _9);
+
+  template <typename Points, typename Nodes, typename Leaves>
+  VISKORES_EXEC void operator()(const viskores::Vec3f_32& dir,
+                                const viskores::Vec3f_32& origin,
+                                const viskores::Float32& minimum,
+                                const viskores::Float32& maximum,
+                                const Points& points,
+                                KnownHitLeaf& leaf,
+                                const Nodes& nodes,
+                                const Leaves& leaves,
+                                viskores::Vec<viskores::Float32, 10>& trace) const
+  {
+    viskores::Float32 distance = 0.f, u = 0.f, v = 0.f;
+    viskores::Id hit = -1;
+    this->Traverse<true>(
+      dir, origin, distance, minimum, maximum, u, v, hit, points, leaf, nodes, leaves, &trace);
+  }
+};
+
 class ProbeIntersector : public viskores::rendering::raytracing::TriangleIntersector
 {
 public:
@@ -258,6 +289,22 @@ void TestFloat32TrianglePipeline()
   if (knownIndex == 0)
     std::cout << ", min/max=" << rays.U.ReadPortal().Get(0) << '/' << rays.V.ReadPortal().Get(0);
   std::cout << std::endl;
+  viskores::cont::ArrayHandle<viskores::Vec<viskores::Float32, 10>> traces;
+  invoke(TraversalTrace{},
+         rays.Dir,
+         rays.Origin,
+         rays.MinDistance,
+         rays.MaxDistance,
+         coordinates,
+         knownHit,
+         bvh.FlatBVH,
+         bvh.Leafs,
+         traces);
+  const auto trace = traces.ReadPortal().Get(0);
+  std::cout << "Traversal trace [min,max,left,right,right-closer,left-child,right-child,"
+               "first-leaf,hit,leaves-visited]: "
+            << trace << std::endl;
+
   VISKORES_TEST_ASSERT(knownIndex == 0 && test_equal(rays.Distance.ReadPortal().Get(0), 1.f) &&
                          test_equal(rays.U.ReadPortal().Get(0), 0.f) &&
                          test_equal(rays.V.ReadPortal().Get(0), 10.f),
