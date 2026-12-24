@@ -202,6 +202,9 @@ struct KnownHitExec : viskores::cont::ExecutionObjectBase
   }
 };
 
+using TraceValues = viskores::Vec<viskores::Float32, 10>;
+
+template <bool RunTraversal>
 struct TraversalTrace : viskores::rendering::raytracing::BVHTraverser::Intersector
 {
   using ControlSignature = void(FieldIn,
@@ -212,8 +215,9 @@ struct TraversalTrace : viskores::rendering::raytracing::BVHTraverser::Intersect
                                 ExecObject,
                                 WholeArrayIn,
                                 WholeArrayIn,
-                                FieldOut);
-  using ExecutionSignature = void(_1, _2, _3, _4, _5, _6, _7, _8, _9);
+                                FieldOut,
+                                FieldInOut);
+  using ExecutionSignature = void(_1, _2, _3, _4, _5, _6, _7, _8, _9, _10);
 
   template <typename Points, typename Nodes, typename Leaves>
   VISKORES_EXEC void operator()(const viskores::Vec3f_32& dir,
@@ -224,12 +228,28 @@ struct TraversalTrace : viskores::rendering::raytracing::BVHTraverser::Intersect
                                 KnownHitLeaf& leaf,
                                 const Nodes& nodes,
                                 const Leaves& leaves,
-                                viskores::Vec<viskores::Float32, 10>& trace) const
+                                TraceValues& trace,
+                                viskores::Vec4f_32& checkpoint) const
   {
-    viskores::Float32 distance = 0.f, u = 0.f, v = 0.f;
-    viskores::Id hit = -1;
-    this->Traverse<true>(
-      dir, origin, distance, minimum, maximum, u, v, hit, points, leaf, nodes, leaves, &trace);
+    // Record the inputs independently of the trace buffer and the traverser.
+    checkpoint[0] = 1.f;
+    checkpoint[1] = minimum;
+    checkpoint[2] = maximum;
+    if constexpr (RunTraversal)
+    {
+      viskores::Float32 distance = 0.f, u = 0.f, v = 0.f;
+      viskores::Id hit = -1;
+      this->template Traverse<true>(
+        dir, origin, distance, minimum, maximum, u, v, hit, points, leaf, nodes, leaves, &trace);
+    }
+    else
+    {
+      // Exercise the same FieldOut transport without calling Traverse.
+      trace = TraceValues(83.f);
+      trace[0] = minimum;
+      trace[1] = maximum;
+    }
+    checkpoint[3] = 1.f;
   }
 };
 
@@ -289,8 +309,11 @@ void TestFloat32TrianglePipeline()
   if (knownIndex == 0)
     std::cout << ", min/max=" << rays.U.ReadPortal().Get(0) << '/' << rays.V.ReadPortal().Get(0);
   std::cout << std::endl;
-  viskores::cont::ArrayHandle<viskores::Vec<viskores::Float32, 10>> traces;
-  invoke(TraversalTrace{},
+  viskores::cont::ArrayHandle<TraceValues> traces, control;
+  viskores::cont::ArrayHandle<viskores::Vec4f_32> traceCheckpoint, controlCheckpoint;
+  traceCheckpoint.AllocateAndFill(1, viskores::Vec4f_32(-99.f));
+  controlCheckpoint.AllocateAndFill(1, viskores::Vec4f_32(-99.f));
+  invoke(TraversalTrace<true>{},
          rays.Dir,
          rays.Origin,
          rays.MinDistance,
@@ -299,11 +322,41 @@ void TestFloat32TrianglePipeline()
          knownHit,
          bvh.FlatBVH,
          bvh.Leafs,
-         traces);
+         traces,
+         traceCheckpoint);
+  invoke(TraversalTrace<false>{},
+         rays.Dir,
+         rays.Origin,
+         rays.MinDistance,
+         rays.MaxDistance,
+         coordinates,
+         knownHit,
+         bvh.FlatBVH,
+         bvh.Leafs,
+         control,
+         controlCheckpoint);
   const auto trace = traces.ReadPortal().Get(0);
+  const auto traceWrite = traceCheckpoint.ReadPortal().Get(0);
+  const auto controlWrite = controlCheckpoint.ReadPortal().Get(0);
+  const auto controlValues = control.ReadPortal().Get(0);
   std::cout << "Traversal trace [min,max,left,right,right-closer,left-child,right-child,"
                "first-leaf,hit,leaves-visited]: "
             << trace << std::endl;
+  std::cout << "Worklet checkpoints [entry,min,max,exit]: trace=" << traceWrite
+            << ", control=" << controlWrite << std::endl;
+  std::cout << "No-traversal FieldOut control [min,max,write markers]: " << controlValues
+            << std::endl;
+
+  const viskores::Vec4f_32 expectedCheckpoint(1.f, 0.f, 10.f, 1.f);
+  TraceValues expectedControl(83.f);
+  expectedControl[0] = 0.f;
+  expectedControl[1] = 10.f;
+  VISKORES_TEST_ASSERT(controlWrite == expectedCheckpoint && controlValues == expectedControl,
+                       "No-traversal worklet did not read ray limits or write expected output");
+  VISKORES_TEST_ASSERT(traceWrite == expectedCheckpoint,
+                       "Trace worklet did not report entry, ray limits, and completion");
+  VISKORES_TEST_ASSERT(trace[0] == 0.f && trace[1] == 10.f,
+                       "Trace output did not preserve the ray limits read by the worklet");
 
   VISKORES_TEST_ASSERT(knownIndex == 0 && test_equal(rays.Distance.ReadPortal().Get(0), 1.f) &&
                          test_equal(rays.U.ReadPortal().Get(0), 0.f) &&
