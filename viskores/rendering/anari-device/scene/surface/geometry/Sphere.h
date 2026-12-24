@@ -26,13 +26,14 @@ struct Sphere : public Geometry
   // The bounds of the coordinates padded by each sphere's radius.
   viskores::Bounds bounds() const override;
 
-  virtual void render(
-    viskores::rendering::Canvas& canvas,
-    const viskores::rendering::Camera& camera,
-    const viskores::cont::Field& field,
-    const viskores::cont::ArrayHandle<viskores::Vec4f_32>& colorMap,
-    const viskores::IdComponent2& colorMapSize,
-    const viskores::cont::ArrayHandle<viskores::Range>& fieldRanges) const override;
+  virtual void render(viskores::rendering::Canvas& canvas,
+                      const viskores::rendering::Camera& camera,
+                      const viskores::cont::Field& field,
+                      const viskores::cont::ArrayHandle<viskores::Vec4f_32>& colorMap,
+                      const viskores::IdComponent2& colorMapSize,
+                      const viskores::cont::ArrayHandle<viskores::Range>& fieldRanges,
+                      const Instance* instance = nullptr,
+                      const Image2DSampler* imageSampler = nullptr) const override;
 
 private:
   void SetupIndexBased();

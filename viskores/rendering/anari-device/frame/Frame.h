@@ -18,19 +18,31 @@
 // std
 #include "../ViskoresTypes.h"
 #include <future>
+#include <memory>
 #include <vector>
+#ifdef VISKORES_ENABLE_MPI
+#include <mpi.h>
+#endif
 
 #include <viskores/rendering/CanvasRayTracer.h>
 
 namespace viskores_device
 {
 
+struct AMRCoverageCache;
+
 struct Frame : public helium::BaseFrame
 {
-  Frame(ViskoresDeviceGlobalState* s);
+  Frame(ViskoresDeviceGlobalState* s, std::uint64_t distributedId);
   ~Frame();
 
   bool isValid() const override;
+  std::uint64_t distributedId() const { return this->m_distributedId; }
+#ifdef VISKORES_ENABLE_MPI
+  const void* captureMPICommunicator(const void* pointer);
+  bool prepareMPICommunicator();
+  MPI_Comm mpiCommunicator() const { return this->m_communicator; }
+#endif
 
   ViskoresDeviceGlobalState* deviceState() const;
 
@@ -62,7 +74,23 @@ private:
 
   //// Data ////
 
+  const std::uint64_t m_distributedId;
   bool m_valid{ false };
+  bool m_mpiOptOut{ false };
+  bool m_mpiEnabled{ false };
+  bool m_mpiError{ false };
+  int m_mpiRank{ 0 };
+#ifdef VISKORES_ENABLE_MPI
+  MPI_Comm m_parameterCommunicator{ MPI_COMM_WORLD };
+  std::uint64_t m_parameterCommunicatorRevision{ 0 };
+  std::uint64_t m_committedCommunicatorRevision{ 0 };
+  bool m_communicatorDirty{ false };
+  MPI_Comm m_requestedCommunicator{ MPI_COMM_WORLD };
+  MPI_Comm m_communicator{ MPI_COMM_NULL };
+  MPI_Comm m_originalCommunicator{ MPI_COMM_NULL };
+  bool compositeOpaqueMPI(bool localError);
+  bool compositeVolumesMPI(const std::vector<std::pair<Volume*, const Instance*>>& volumes);
+#endif
   int m_perPixelBytes{ 1 };
 
   struct FrameData
@@ -91,6 +119,7 @@ private:
   //viskores::cont::ArrayHandle<viskores::UInt8> m_bytesFrameBuffer;
   viskores::cont::ArrayHandle<viskores::UInt32> m_intFrameBuffer;
 
+  std::unique_ptr<AMRCoverageCache> m_amrCache;
   float m_duration{ 0.f };
 
   bool m_frameChanged{ false };

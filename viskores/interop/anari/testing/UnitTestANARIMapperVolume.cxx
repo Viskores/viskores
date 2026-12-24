@@ -216,9 +216,18 @@ void RenderTests()
     tangle.GetCellSet(), tangle.GetCoordinateSystem(), tangle.GetField("tangle"));
 
   viskores::interop::anari::ANARIMapperVolume mVol(d, actor);
-  setColorMap(d, mVol);
+  // An exactly opaque sample consumes all remaining transmittance. A
+  // sub-opaque endpoint makes the snapshot less sensitive to sample placement.
+  setColorMap(d, mVol, 0.95f);
 
   auto volume = mVol.GetANARIVolume();
+  // Helide's default step is half the point spacing. Use the same finer
+  // step on both devices to reduce differences from their sampling phases.
+  constexpr float volumeSamplingRate = 8.f;
+  const float step =
+    0.5f / (static_cast<float>(source.GetPointDimensions()[0] - 1) * volumeSamplingRate);
+  anari_cpp::setParameter(d, volume, "viskores.sampleDistance", step);
+  anari_cpp::commitParameters(d, volume);
   anari_cpp::setParameterArray1D(d, world, "volume", &volume, 1);
 
   anari_cpp::commitParameters(d, world);
@@ -230,7 +239,9 @@ void RenderTests()
                        viskores::Vec3f_32(-0.05, 1.43, 1.87),
                        viskores::Vec3f_32(0.32, -0.53, -0.79),
                        viskores::Vec3f_32(-0.20, -0.85, 0.49),
-                       "interop/anari/volume.png");
+                       "interop/anari/volume.png",
+                       viskores::Vec2ui_32(1024, 768),
+                       volumeSamplingRate);
 
   // Cleanup //////////////////////////////////////////////////////////////////
 

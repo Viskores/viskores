@@ -9,11 +9,17 @@
 //=============================================================================
 
 #include "Triangle.h"
+#include "scene/Instance.h"
+#include "scene/surface/material/sampler/Image2DSampler.h"
 // Viskores
 #include <viskores/CellShape.h>
 #include <viskores/cont/ArrayCopy.h>
+#include <viskores/cont/ArrayHandleCompositeVector.h>
+#include <viskores/cont/ArrayHandleConstant.h>
+#include <viskores/cont/ArrayHandleGroupVec.h>
 #include <viskores/cont/ArrayHandleRuntimeVec.h>
 #include <viskores/cont/CellSetSingleType.h>
+#include <viskores/cont/Invoker.h>
 #include <viskores/cont/UnknownArrayHandle.h>
 #include <viskores/rendering/CanvasRayTracer.h>
 #include <viskores/rendering/raytracing/RayOperations.h>
@@ -26,6 +32,42 @@
 
 namespace viskores_device
 {
+
+namespace
+{
+struct ShadeAttributeColors : viskores::worklet::WorkletMapField
+{
+  bool PointColors;
+
+  VISKORES_CONT
+  explicit ShadeAttributeColors(bool pointColors)
+    : PointColors(pointColors)
+  {
+  }
+
+  using ControlSignature = void(FieldIn, FieldIn, FieldIn, WholeArrayIn, WholeArrayIn, FieldInOut);
+  using ExecutionSignature = void(_1, _2, _3, _4, _5, _6);
+
+  template <typename TrianglePortal, typename ColorPortal>
+  VISKORES_EXEC void operator()(viskores::Id hit,
+                                viskores::Float32 u,
+                                viskores::Float32 v,
+                                const TrianglePortal& triangles,
+                                const ColorPortal& colors,
+                                viskores::Vec4f_32& shaded) const
+  {
+    if (hit < 0)
+      return;
+    const auto triangle = triangles.Get(hit);
+    const auto color = this->PointColors ? colors.Get(triangle[1]) * (1.f - u - v) +
+        colors.Get(triangle[2]) * u + colors.Get(triangle[3]) * v
+                                         : colors.Get(triangle[0]);
+    for (int c = 0; c < 3; ++c)
+      shaded[c] *= viskores::Clamp(color[c], 0.f, 1.f);
+    shaded[3] = 1.f;
+  }
+};
+}
 
 Triangle::Triangle(ViskoresDeviceGlobalState* s)
   : Geometry(s)
@@ -124,7 +166,9 @@ void Triangle::render(viskores::rendering::Canvas& canvas,
                       const viskores::cont::Field& field,
                       const viskores::cont::ArrayHandle<viskores::Vec4f_32>& colorMap,
                       const viskores::IdComponent2& colorMapSize,
-                      const viskores::cont::ArrayHandle<viskores::Range>& fieldRanges) const
+                      const viskores::cont::ArrayHandle<viskores::Range>& fieldRanges,
+                      const Instance* instance,
+                      const Image2DSampler* imageSampler) const
 {
   viskores::rendering::raytracing::RayTracer tracer;
   viskores::rendering::raytracing::TriangleExtractor triExtractor;
@@ -157,17 +201,63 @@ void Triangle::render(viskores::rendering::Canvas& canvas,
     dynamic_cast<viskores::rendering::CanvasRayTracer*>(&canvas);
   VISKORES_ASSERT(canvasRT != nullptr);
 
-  rayCamera.CreateRays(rays, shapeBounds);
+  rayCamera.CreateRays(rays, instance ? instance->transformBounds(shapeBounds) : shapeBounds);
   tracer.GetCamera() = rayCamera;
   rays.Buffers.at(0).InitConst(0.f);
   viskores::rendering::raytracing::RayOperations::MapCanvasToRays(
     rays, camera.CreateRaytracingCamera(width, height), canvasRT->GetDepthBuffer());
+  if (instance)
+    instance->toObjectSpace(rays);
 
-  tracer.SetField(field, fieldRanges);
+  const bool directColors = field.GetData().GetNumberOfComponentsFlat() >= 3;
+  if (directColors)
+  {
+    const viskores::cont::Field whiteField(
+      "opaqueColor",
+      viskores::cont::Field::Association::Points,
+      viskores::cont::make_ArrayHandleConstant(0.f, data.GetNumberOfPoints()));
+    tracer.SetField(whiteField, fieldRanges);
+  }
+  else
+    tracer.SetField(field, fieldRanges);
 
-  tracer.SetColorMap(colorMap, colorMapSize);
+  if (imageSampler)
+  {
+    // Preserve the tracer's lighting while sampling the image at the hit UV below.
+    viskores::cont::ArrayHandle<viskores::Vec4f_32> white;
+    white.AllocateAndFill(1, viskores::Vec4f_32(1.f));
+    tracer.SetColorMap(white);
+  }
+  else
+    tracer.SetColorMap(colorMap, colorMapSize);
   tracer.SetShadingOn(true);
-  tracer.Render(rays, rayCamera.GetPosition());
+  if (instance && !instance->xfmIsIdentity())
+    tracer.Render(rays, rayCamera.GetPosition(), instance->matrix());
+  else
+    tracer.Render(rays, rayCamera.GetPosition());
+  if (instance)
+    instance->toWorldSpace(rays);
+
+  if (directColors)
+  {
+    const auto& array = field.GetData();
+    const auto colors =
+      viskores::cont::make_ArrayHandleCompositeVector(array.ExtractComponent<viskores::Float32>(0),
+                                                      array.ExtractComponent<viskores::Float32>(1),
+                                                      array.ExtractComponent<viskores::Float32>(2));
+    auto shaded = viskores::cont::make_ArrayHandleGroupVec<4>(rays.Buffers.at(0).Buffer);
+    viskores::cont::Invoker invoke;
+    invoke(ShadeAttributeColors(field.IsPointField()),
+           rays.HitIdx,
+           rays.U,
+           rays.V,
+           triExtractor.GetTriangles(),
+           colors,
+           shaded);
+  }
+
+  if (imageSampler)
+    imageSampler->shade(rays, colorMap, colorMapSize);
 
   canvasRT->WriteToCanvas(rays, rays.Buffers.at(0).Buffer, camera);
 }

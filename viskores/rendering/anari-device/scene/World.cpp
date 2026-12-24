@@ -15,8 +15,9 @@
 namespace viskores_device
 {
 
-World::World(ViskoresDeviceGlobalState* s)
+World::World(ViskoresDeviceGlobalState* s, std::uint64_t distributedId)
   : Object(ANARI_WORLD, s)
+  , m_distributedId(distributedId)
   , m_zeroSurfaceData(this)
   , m_zeroVolumeData(this)
   , m_instanceData(this)
@@ -105,7 +106,10 @@ void World::finalize()
                   m_instanceData->handlesEnd(),
                   [&](auto* o)
                   {
-                    if (o && o->isValid())
+                    // Keep references to temporarily invalid instances: an
+                    // instance-only update can restore a valid group/transform.
+                    // Bounds and rendering check current validity each frame.
+                    if (o)
                       m_instances.push_back((Instance*)o);
                   });
   }
@@ -139,7 +143,7 @@ viskores::Bounds World::bounds() const
         reportMessage(ANARI_SEVERITY_DEBUG, "skip bounds check on invalid surface");
         continue;
       }
-      bounds.Include(surface->bounds());
+      bounds.Include(instance->transformBounds(surface->bounds()));
     }
     for (auto&& volume : instance->group()->volumes())
     {
@@ -148,7 +152,7 @@ viskores::Bounds World::bounds() const
         reportMessage(ANARI_SEVERITY_DEBUG, "skip bounds check on invalid volume");
         continue;
       }
-      bounds.Include(volume->bounds());
+      bounds.Include(instance->transformBounds(volume->bounds()));
     }
   }
 

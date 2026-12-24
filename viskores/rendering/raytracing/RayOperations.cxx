@@ -6,6 +6,7 @@
 //  Certificate of Origin Version 1.1 (DCO 1.1) as stated in DCO.txt.
 //============================================================================
 
+#include <viskores/cont/Invoker.h>
 #include <viskores/rendering/raytracing/RayOperations.h>
 namespace viskores
 {
@@ -23,12 +24,26 @@ void RayOperations::MapCanvasToRays(
   viskores::Id height = camera.GetHeight();
   VISKORES_ASSERT(width * height == depthBuffer.GetNumberOfValues());
   viskores::Matrix<viskores::Float32, 4, 4> projview = camera.GetViewProjectionMatrix();
-  bool valid;
-  viskores::Matrix<viskores::Float32, 4, 4> inverse = viskores::MatrixInverse(projview, valid);
-  (void)valid; // this can be a false negative for really tiny spatial domains.
-  viskores::worklet::DispatcherMapField<detail::RayMapCanvas>(
-    detail::RayMapCanvas(inverse, width, height, camera.GetPosition()))
-    .Invoke(rays.PixelIdx, rays.MaxDistance, rays.Origin, depthBuffer);
+  viskores::cont::Invoker invoke;
+  if (camera.GetIsOrthogonalProjection())
+  {
+    // The legacy 2D renderer uses a different ray-origin and depth convention.
+    bool valid;
+    const auto inverse = viskores::MatrixInverse(projview, valid);
+    (void)valid;
+    invoke(detail::RayMapCanvas2D(inverse, width, height, camera.GetPosition()),
+           rays.PixelIdx,
+           rays.MaxDistance,
+           rays.Origin,
+           depthBuffer);
+  }
+  else
+    invoke(detail::RayMapCanvas(projview),
+           rays.PixelIdx,
+           rays.MaxDistance,
+           rays.Origin,
+           rays.Dir,
+           depthBuffer);
 }
 }
 }

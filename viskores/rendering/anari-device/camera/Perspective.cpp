@@ -40,15 +40,12 @@ void Perspective::finalize()
   Camera::finalize();
 }
 
-viskores::rendering::Camera Perspective::camera(const viskores::Bounds& bounds) const
+viskores::rendering::Camera Perspective::camera(const viskores::Bounds&) const
 {
   viskores::rendering::Camera camera;
 
-  viskores::Vec3f_64 diagonal = { bounds.X.Length(), bounds.Y.Length(), bounds.Z.Length() };
-  viskores::Float32 length = static_cast<viskores::Float32>(viskores::Magnitude(diagonal));
-
   camera.SetPosition(this->m_position);
-  camera.SetLookAt(this->m_position + (length * this->m_direction));
+  camera.SetLookAt(this->m_position + this->m_direction);
   camera.SetViewUp(this->m_up);
   camera.SetFieldOfView(anari::degrees(this->m_fovy));
 
@@ -57,8 +54,9 @@ viskores::rendering::Camera Perspective::camera(const viskores::Bounds& bounds) 
     camera.SetAspectRatio(this->m_aspect.value());
   }
 
-  camera.SetClippingRange((this->m_near > 0) ? this->m_near : (0.01f * length),
-                          (this->m_far > 0) ? this->m_far : (1000.f * length));
+  // Match the Viskores camera defaults independently of this rank's geometry.
+  camera.SetClippingRange((this->m_near > 0) ? this->m_near : 0.01f,
+                          (this->m_far > 0) ? this->m_far : 1000.f);
 
   camera.SetViewport(imageRegionToViewport(this->m_imageRegion[0]),
                      imageRegionToViewport(this->m_imageRegion[2]),

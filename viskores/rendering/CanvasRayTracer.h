@@ -44,6 +44,9 @@ public:
                      bool writeDepth = true);
 
   /// @brief Get the distances to the camera for each pixel.
+  /// Distances are Euclidean camera-to-hit distances, distinct from the
+  /// projected depth buffer. Pixels without a depth-writing contribution
+  /// retain positive infinity after Clear().
   VISKORES_CONT
   const DepthBufferType& GetDistancesToCamera() const;
 

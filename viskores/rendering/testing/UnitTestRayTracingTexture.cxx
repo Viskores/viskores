@@ -50,6 +50,40 @@ std::shared_ptr<viskores::rendering::raytracing::TriangleIntersector> MakeInters
   return intersector;
 }
 
+void TestTriangleIntersectionStages()
+{
+  auto intersector = MakeIntersector();
+  Ray ray;
+  InitializeRay(ray);
+  intersector->IntersectRays(ray);
+
+  VISKORES_TEST_ASSERT(ray.HitIdx.ReadPortal().Get(0) == 0,
+                       "Triangle traversal must hit the only triangle");
+  VISKORES_TEST_ASSERT(test_equal(ray.Distance.ReadPortal().Get(0), 1.0f),
+                       "Triangle traversal must report unit hit distance");
+  VISKORES_TEST_ASSERT(test_equal(ray.U.ReadPortal().Get(0), 0.25f),
+                       "Triangle traversal must report barycentric U = 0.25");
+  VISKORES_TEST_ASSERT(test_equal(ray.V.ReadPortal().Get(0), 0.25f),
+                       "Triangle traversal must report barycentric V = 0.25");
+
+  auto values = viskores::cont::make_ArrayHandle({ viskores::Vec2f_32(0.0f, 0.0f),
+                                                   viskores::Vec2f_32(2.0f, 0.0f),
+                                                   viskores::Vec2f_32(0.0f, 4.0f) });
+  auto ranges =
+    viskores::cont::make_ArrayHandle({ viskores::Range(0.0, 2.0), viskores::Range(0.0, 4.0) });
+  intersector->IntersectionData(
+    ray,
+    viskores::cont::Field("texture", viskores::cont::Field::Association::Points, values),
+    ranges);
+  VISKORES_TEST_ASSERT(
+    test_equal(ray.Normal.ReadPortal().Get(0), viskores::Vec3f_32(0.f, 0.f, 1.f)),
+    "Intersection data must retain the triangle normal");
+  VISKORES_TEST_ASSERT(test_equal(ray.TextureR.ReadPortal().Get(0), 0.25f),
+                       "Intersection data must normalize texture R to 0.25");
+  VISKORES_TEST_ASSERT(test_equal(ray.TextureS.ReadPortal().Get(0), 0.25f),
+                       "Intersection data must normalize texture S to 0.25");
+}
+
 void TestTextureCoordinatesAndLookup()
 {
   auto intersector = MakeIntersector();
@@ -149,6 +183,8 @@ void TestOneDimensionalTexture()
 
 void RunTests()
 {
+  // Use a separate ray so these host reads do not synchronize the end-to-end test below.
+  TestTriangleIntersectionStages();
   TestTextureCoordinatesAndLookup();
   TestRayTracerClearResetsShapeCount();
   TestOneDimensionalTexture();

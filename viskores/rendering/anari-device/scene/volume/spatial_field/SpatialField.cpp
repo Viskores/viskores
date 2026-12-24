@@ -9,8 +9,11 @@
 //=============================================================================
 
 #include "SpatialField.h"
+#include <utility>
 // Subtypes
+#include "StructuredRectilinearField.h"
 #include "StructuredRegularField.h"
+#include "UnstructuredField.h"
 
 namespace viskores_device
 {
@@ -22,8 +25,25 @@ SpatialField::SpatialField(ViskoresDeviceGlobalState* s)
 
 SpatialField::~SpatialField() = default;
 
+void SpatialField::updateGeometryVersion(const std::array<viskores::Id, 3>& dimensions,
+                                         std::vector<float> coordinates,
+                                         std::vector<viskores::UInt8> ghosts)
+{
+  if (dimensions != this->m_geometryDimensions || coordinates != this->m_geometryCoordinates ||
+      ghosts != this->m_geometryGhosts)
+    ++this->m_geometryVersion;
+  this->m_geometryDimensions = dimensions;
+  this->m_geometryCoordinates = std::move(coordinates);
+  this->m_geometryGhosts = std::move(ghosts);
+}
+
+
 SpatialField* SpatialField::createInstance(std::string_view subtype, ViskoresDeviceGlobalState* s)
 {
+  if (subtype == "unstructured")
+    return new UnstructuredField(s);
+  if (subtype == "viskores.structuredRectilinear")
+    return new StructuredRectilinearField(s);
   if (subtype == "structuredRegular")
   {
     return new StructuredRegularField(s);

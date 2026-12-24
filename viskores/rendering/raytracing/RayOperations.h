@@ -44,7 +44,7 @@ public:
   }
 }; //class RayStatusFileter
 
-class RayMapCanvas : public viskores::worklet::WorkletMapField
+class RayMapCanvas2D : public viskores::worklet::WorkletMapField
 {
 protected:
   viskores::Matrix<viskores::Float32, 4, 4> InverseProjView;
@@ -55,10 +55,10 @@ protected:
 
 public:
   VISKORES_CONT
-  RayMapCanvas(const viskores::Matrix<viskores::Float32, 4, 4>& inverseProjView,
-               const viskores::Id width,
-               const viskores::Id height,
-               const viskores::Vec3f_32& origin)
+  RayMapCanvas2D(const viskores::Matrix<viskores::Float32, 4, 4>& inverseProjView,
+                 const viskores::Id width,
+                 const viskores::Id height,
+                 const viskores::Vec3f_32& origin)
     : InverseProjView(inverseProjView)
     , Width(width)
     , Origin(origin)
@@ -100,6 +100,48 @@ public:
     maxDistance = viskores::Magnitude(p);
   }
 }; //class RayMapMinDistances
+
+class RayMapCanvas : public viskores::worklet::WorkletMapField
+{
+  viskores::Matrix<viskores::Float32, 4, 4> ViewProjection;
+
+public:
+  VISKORES_CONT
+  explicit RayMapCanvas(const viskores::Matrix<viskores::Float32, 4, 4>& viewProjection)
+    : ViewProjection(viewProjection)
+  {
+  }
+
+  using ControlSignature = void(FieldIn, FieldInOut, FieldIn, FieldIn, WholeArrayIn);
+  using ExecutionSignature = void(_1, _2, _3, _4, _5);
+
+  template <typename Precision, typename DepthPortalType>
+  VISKORES_EXEC void operator()(const viskores::Id& pixelId,
+                                Precision& maxDistance,
+                                const Vec<Precision, 3>& origin,
+                                const Vec<Precision, 3>& direction,
+                                const DepthPortalType& depths) const
+  {
+    const auto depth = depths.Get(pixelId);
+    // A cleared pixel contains no occluder. Keep the ray's existing limit.
+    if (depth > 1.f)
+      return;
+
+    // Solve projected z(origin + t*direction) = canvas depth directly. Unlike
+    // unprojecting pixel x/y, this also works for cropped image regions and
+    // offset orthographic ray origins.
+    const Precision ndcDepth = Precision{ 2 } * depth - Precision{ 1 } - Precision{ 0.00001f };
+    const auto projectedOrigin = viskores::MatrixMultiply(
+      this->ViewProjection, viskores::Vec4f_32(origin[0], origin[1], origin[2], 1.f));
+    const auto projectedDirection = viskores::MatrixMultiply(
+      this->ViewProjection, viskores::Vec4f_32(direction[0], direction[1], direction[2], 0.f));
+    const Precision denominator = projectedDirection[2] - ndcDepth * projectedDirection[3];
+    if (denominator == Precision{ 0 })
+      return;
+    const Precision distance = (ndcDepth * projectedOrigin[3] - projectedOrigin[2]) / denominator;
+    maxDistance = viskores::Min(maxDistance, viskores::Max(Precision{ 0 }, distance));
+  }
+};
 
 } // namespace detail
 class RayOperations

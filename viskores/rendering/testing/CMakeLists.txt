@@ -33,3 +33,9 @@ set(unit_tests_device
 )
 
 viskores_unit_tests(SOURCES ${unit_tests} DEVICE_SOURCES ${unit_tests_device})
+
+if (Viskores_ENABLE_MPI)
+  viskores_unit_tests(MPI SOURCES UnitTestDistributedSurfaceCompositor.cxx)
+  target_compile_definitions(UnitTests_viskores_rendering_testing_mpi PRIVATE VISKORES_TEST_RAW_MPI)
+  target_link_libraries(UnitTests_viskores_rendering_testing_mpi PRIVATE MPI::MPI_CXX)
+endif()

@@ -20,6 +20,10 @@
 #include "anari_library_viskores_queries.h"
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
+#include <string_view>
+#include <vector>
 #include <viskores/Version.h>
 
 namespace viskores_device
@@ -45,6 +49,62 @@ inline HANDLE_T createObjectForAPI(ViskoresDeviceGlobalState* s, Args&&... args)
 // ViskoresDevice definitions
 // /////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////
+
+bool ViskoresDevice::initializeMPI(const void* communicator)
+{
+#ifdef VISKORES_ENABLE_MPI
+  if (!this->deviceState()->mpiCallsAllowed())
+  {
+    reportMessage(ANARI_SEVERITY_ERROR,
+                  "MPI device creation requires active MPI on a permitted thread");
+    return false;
+  }
+  MPI_Comm requested = communicator ? *static_cast<const MPI_Comm*>(communicator) : MPI_COMM_WORLD;
+  if (requested == MPI_COMM_NULL)
+  {
+    reportMessage(ANARI_SEVERITY_ERROR, "MPI device requires a non-null communicator");
+    return false;
+  }
+  int intercommunicator = 0;
+  MPI_Comm_test_inter(requested, &intercommunicator);
+  if (intercommunicator)
+  {
+    reportMessage(ANARI_SEVERITY_ERROR, "MPI devices require an intracommunicator");
+    return false;
+  }
+  if (MPI_Comm_dup(requested, static_cast<MPI_Comm*>(this->deviceState()->mpiCommunicator())) !=
+      MPI_SUCCESS)
+    return false;
+  this->deviceState()->mpiDevice = true;
+  return true;
+#else
+  (void)communicator;
+  reportMessage(ANARI_SEVERITY_ERROR, "MPI device requires an MPI-enabled Viskores build");
+  return false;
+#endif
+}
+
+void ViskoresDevice::setParameter(ANARIObject object,
+                                  const char* name,
+                                  ANARIDataType type,
+                                  const void* value)
+{
+#ifdef VISKORES_ENABLE_MPI
+  if (this->deviceState()->mpiDevice && object && !handleIsDevice(object) &&
+      reinterpret_cast<helium::BaseObject*>(object)->type() == ANARI_FRAME &&
+      std::string_view(name) == "mpiCommunicator" && type == ANARI_VOID_POINTER)
+  {
+    value = reinterpret_cast<Frame*>(object)->captureMPICommunicator(value);
+  }
+#endif
+  if (this->deviceState()->mpiDevice && handleIsDevice(object) &&
+      std::string_view(name) == "viskores.mpiCommunicator")
+  {
+    reportMessage(ANARI_SEVERITY_ERROR, "viskores.mpiCommunicator is a device initializer");
+    return;
+  }
+  helium::BaseDevice::setParameter(object, name, type, value);
+}
 
 // Data Arrays ////////////////////////////////////////////////////////////////
 
@@ -133,8 +193,16 @@ ANARICamera ViskoresDevice::newCamera(const char* subtype)
 
 ANARIFrame ViskoresDevice::newFrame()
 {
+#ifdef VISKORES_ENABLE_MPI
+  if (this->deviceState()->mpiDevice && !this->deviceState()->mpiCallsAllowed())
+  {
+    reportMessage(ANARI_SEVERITY_ERROR,
+                  "MPI frame creation requires active MPI on a permitted thread");
+    return nullptr;
+  }
+#endif
   initDevice();
-  return createObjectForAPI<Frame, ANARIFrame>(deviceState());
+  return createObjectForAPI<Frame, ANARIFrame>(deviceState(), deviceState()->nextFrameId++);
 }
 
 ANARIGeometry ViskoresDevice::newGeometry(const char* subtype)
@@ -199,14 +267,38 @@ ANARIVolume ViskoresDevice::newVolume(const char* subtype)
 
 ANARIWorld ViskoresDevice::newWorld()
 {
+#ifdef VISKORES_ENABLE_MPI
+  if (this->deviceState()->mpiDevice && !this->deviceState()->mpiCallsAllowed())
+  {
+    reportMessage(ANARI_SEVERITY_ERROR,
+                  "MPI world creation requires active MPI on a permitted thread");
+    return nullptr;
+  }
+#endif
   initDevice();
-  return createObjectForAPI<World, ANARIWorld>(deviceState());
+  return createObjectForAPI<World, ANARIWorld>(deviceState(), deviceState()->nextWorldId++);
 }
 
 // Query functions ////////////////////////////////////////////////////////////
 
 const char** ViskoresDevice::getObjectSubtypes(ANARIDataType objectType)
 {
+  // SDK query generators use subtype names as C++ identifiers without escaping
+  // dots. Keep the identifier-safe metadata spelling private to these queries.
+  if (objectType == ANARI_SPATIAL_FIELD)
+  {
+    static std::vector<const char*> fields = []
+    {
+      std::vector<const char*> names;
+      for (auto p = viskores_device::query_object_types(ANARI_SPATIAL_FIELD); *p; ++p)
+        names.push_back(std::string_view(*p) == "viskores_structuredRectilinear"
+                          ? "viskores.structuredRectilinear"
+                          : *p);
+      names.push_back(nullptr);
+      return names;
+    }();
+    return fields.data();
+  }
   return viskores_device::query_object_types(objectType);
 }
 
@@ -215,6 +307,26 @@ const void* ViskoresDevice::getObjectInfo(ANARIDataType objectType,
                                           const char* infoName,
                                           ANARIDataType infoType)
 {
+  if (this->deviceState()->mpiDevice && objectType == ANARI_DEVICE &&
+      std::string_view(infoName) == "parameter" && infoType == ANARI_PARAMETER_LIST)
+  {
+    static const auto parameters = []
+    {
+      std::vector<ANARIParameter> result;
+      auto original = static_cast<const ANARIParameter*>(viskores_device::query_object_info(
+        ANARI_DEVICE, "default", "parameter", ANARI_PARAMETER_LIST));
+      if (original)
+        for (; original->name; ++original)
+          result.push_back(*original);
+      result.push_back({ "viskores.mpiCommunicator", ANARI_VOID_POINTER });
+      result.push_back({ nullptr, ANARI_UNKNOWN });
+      return result;
+    }();
+    return parameters.data();
+  }
+  if (objectType == ANARI_SPATIAL_FIELD && objectSubtype &&
+      std::string_view(objectSubtype) == "viskores.structuredRectilinear")
+    objectSubtype = "viskores_structuredRectilinear";
   return viskores_device::query_object_info(objectType, objectSubtype, infoName, infoType);
 }
 
@@ -225,6 +337,23 @@ const void* ViskoresDevice::getParameterInfo(ANARIDataType objectType,
                                              const char* infoName,
                                              ANARIDataType infoType)
 {
+  if (objectType == ANARI_SPATIAL_FIELD && objectSubtype &&
+      std::string_view(objectSubtype) == "viskores.structuredRectilinear")
+    objectSubtype = "viskores_structuredRectilinear";
+  if (this->deviceState()->mpiDevice && objectType == ANARI_DEVICE &&
+      std::string_view(parameterName) == "viskores.mpiCommunicator" &&
+      parameterType == ANARI_VOID_POINTER)
+  {
+    static const bool yes = true, no = false;
+    if (std::string_view(infoName) == "initializer" && infoType == ANARI_BOOL)
+      return &yes;
+    if (std::string_view(infoName) == "required" && infoType == ANARI_BOOL)
+      return &no;
+    if (std::string_view(infoName) == "description" && infoType == ANARI_STRING)
+      return "Pointer to an MPI_Comm, duplicated during collective MPI device creation. Defaults "
+             "to MPI_COMM_WORLD.";
+    return nullptr;
+  }
   return viskores_device::query_param_info(
     objectType, objectSubtype, parameterName, parameterType, infoName, infoType);
 }
@@ -238,15 +367,184 @@ int ViskoresDevice::getProperty(ANARIObject object,
                                 uint64_t size,
                                 uint32_t mask)
 {
-  if (mask == ANARI_WAIT)
+#ifdef VISKORES_ENABLE_MPI
+  if (this->deviceState()->mpiDevice && object && !this->handleIsDevice(object))
   {
-    auto lock = scopeLockObject();
-    deviceState()->waitOnCurrentFrame();
+    const auto objectType = reinterpret_cast<helium::BaseObject*>(object)->type();
+    if (objectType == ANARI_FRAME || objectType == ANARI_WORLD)
+    {
+      if ((mask & ANARI_WAIT) != 0)
+        return this->getMPIProperty(object, name, type, mem, size);
+      // Global bounds cannot be refreshed locally after remote updates.
+      if (objectType == ANARI_WORLD && std::string_view(name) == "bounds")
+        return 0;
+      if (!mem || size < anari::sizeOf(type))
+        return 0;
+      return helium::BaseDevice::getProperty(object, name, type, mem, size, ANARI_NO_WAIT);
+    }
+  }
+#endif
+  if ((mask & ANARI_WAIT) != 0)
+  {
+    auto lock = this->scopeLockObject();
+    this->deviceState()->waitOnCurrentFrame();
+    mask = ANARI_WAIT;
   }
 
   return helium::BaseDevice::getProperty(object, name, type, mem, size, mask);
 }
 
+
+void ViskoresDevice::retain(ANARIObject object)
+{
+  if (this->deviceState()->mpiDevice && this->handleIsDevice(object))
+    ++this->m_applicationReferences;
+  helium::BaseDevice::retain(object);
+}
+
+void ViskoresDevice::release(ANARIObject object)
+{
+#ifdef VISKORES_ENABLE_MPI
+  if (this->deviceState()->mpiDevice && object && this->handleIsDevice(object))
+  {
+    if (this->m_applicationReferences == 1)
+    {
+      if (!ViskoresDeviceGlobalState::mpiCallsAllowed())
+      {
+        this->reportMessage(ANARI_SEVERITY_ERROR,
+                            "Final MPI device release requires active MPI on a permitted thread");
+        return;
+      }
+      // Helium's private device counter is separate from child-object references.
+      // Synchronize at the public release boundary, before delegation can delete us.
+      this->deviceState()->waitOnCurrentFrame();
+      this->deviceState()->commitBuffer.clear();
+      MPI_Barrier(*static_cast<MPI_Comm*>(this->deviceState()->mpiCommunicator()));
+    }
+    --this->m_applicationReferences;
+  }
+#endif
+  helium::BaseDevice::release(object);
+}
+
+#ifdef VISKORES_ENABLE_MPI
+int ViskoresDevice::getMPIProperty(ANARIObject object,
+                                   const char* name,
+                                   ANARIDataType type,
+                                   void* mem,
+                                   uint64_t size)
+{
+  if (!ViskoresDeviceGlobalState::mpiCallsAllowed())
+  {
+    this->reportMessage(ANARI_SEVERITY_ERROR,
+                        "MPI WAIT properties require active MPI on a permitted thread");
+    return 0;
+  }
+  auto lock = this->scopeLockObject();
+  bool prepared = true;
+  try
+  {
+    this->deviceState()->waitOnCurrentFrame();
+    this->deviceState()->commitBuffer.flush();
+  }
+  catch (const std::exception& error)
+  {
+    this->reportMessage(ANARI_SEVERITY_ERROR, "MPI property preparation failed: %s", error.what());
+    prepared = false;
+  }
+  catch (...)
+  {
+    this->reportMessage(ANARI_SEVERITY_ERROR, "MPI property preparation failed");
+    prepared = false;
+  }
+
+  const auto objectType = reinterpret_cast<helium::BaseObject*>(object)->type();
+  const bool worldQuery = objectType == ANARI_WORLD;
+  auto* world = worldQuery ? reinterpret_cast<World*>(object) : nullptr;
+  MPI_Comm communicator = *static_cast<MPI_Comm*>(this->deviceState()->mpiCommunicator());
+  std::uint64_t identity = 0;
+  if (worldQuery)
+    identity = world->distributedId();
+  else
+  {
+    auto* frame = reinterpret_cast<Frame*>(object);
+    if (!frame->prepareMPICommunicator())
+      return 0;
+    communicator = frame->mpiCommunicator();
+    identity = frame->distributedId();
+  }
+
+  const bool boundsQuery =
+    worldQuery && std::string_view(name) == "bounds" && type == ANARI_FLOAT32_BOX3;
+  // Agree identity and which reductions are needed before property dispatch.
+  // Names and output types may differ: an unavailable query still participates.
+  const unsigned long long operation[] = { static_cast<unsigned long long>(objectType),
+                                           identity,
+                                           prepared ? 1ull : 0ull,
+                                           boundsQuery ? 1ull : 0ull };
+  unsigned long long low[4], high[4];
+  MPI_Allreduce(operation, low, 4, MPI_UNSIGNED_LONG_LONG, MPI_MIN, communicator);
+  MPI_Allreduce(operation, high, 4, MPI_UNSIGNED_LONG_LONG, MPI_MAX, communicator);
+  if (low[0] != high[0] || low[1] != high[1] || low[2] == 0)
+  {
+    this->reportMessage(ANARI_SEVERITY_ERROR,
+                        "MPI property operation identity or preparation differs");
+    return 0;
+  }
+
+  if (high[3] != 0)
+  {
+    double lower[3], upper[3], globalLower[3], globalUpper[3];
+    std::fill(lower, lower + 3, std::numeric_limits<double>::infinity());
+    std::fill(upper, upper + 3, -std::numeric_limits<double>::infinity());
+    int valid = 1, allValid = 0;
+    try
+    {
+      const auto bounds = world->bounds();
+      if (bounds.IsNonEmpty())
+      {
+        const auto minimum = bounds.MinCorner();
+        const auto maximum = bounds.MaxCorner();
+        for (int axis = 0; axis < 3; ++axis)
+        {
+          lower[axis] = minimum[axis];
+          upper[axis] = maximum[axis];
+          valid = valid && std::isfinite(lower[axis]) && std::isfinite(upper[axis]);
+        }
+      }
+    }
+    catch (...)
+    {
+      valid = 0;
+    }
+    MPI_Allreduce(&valid, &allValid, 1, MPI_INT, MPI_MIN, communicator);
+    if (!allValid)
+    {
+      this->reportMessage(ANARI_SEVERITY_ERROR, "MPI world bounds preparation failed");
+      return 0;
+    }
+    MPI_Allreduce(lower, globalLower, 3, MPI_DOUBLE, MPI_MIN, communicator);
+    MPI_Allreduce(upper, globalUpper, 3, MPI_DOUBLE, MPI_MAX, communicator);
+    if (boundsQuery)
+    {
+      float output[6];
+      for (int axis = 0; axis < 3; ++axis)
+      {
+        output[axis] = static_cast<float>(globalLower[axis]);
+        output[axis + 3] = static_cast<float>(globalUpper[axis]);
+      }
+      if (!mem || size < sizeof(output))
+        return 0;
+      std::memcpy(mem, output, sizeof(output));
+      return 1;
+    }
+  }
+  if (!mem || size < anari::sizeOf(type))
+    return 0;
+  // Preparation and synchronization are complete; avoid Helium's second flush.
+  return helium::BaseDevice::getProperty(object, name, type, mem, size, ANARI_NO_WAIT);
+}
+#endif
 
 // Other ViskoresDevice definitions
 // /////////////////////////////////////////////
@@ -303,6 +601,15 @@ int ViskoresDevice::deviceGetProperty(const char* name,
   else if (prop == "viskores" && type == ANARI_BOOL)
   {
     helium::writeToVoidP(mem, true);
+    return 1;
+  }
+  else if (prop == "viskores.mpi" && type == ANARI_BOOL)
+  {
+#ifdef VISKORES_ENABLE_MPI
+    helium::writeToVoidP(mem, true);
+#else
+    helium::writeToVoidP(mem, false);
+#endif
     return 1;
   }
   else if ((prop == "version") && (type == ANARI_INT32))

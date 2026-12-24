@@ -1,0 +1,492 @@
+{
+  "date": "2026-12-17",
+  "ascent": "cc9980b410af34998379bedc6a7fa11a4fc08533",
+  "anari_prototype_reference": "f5ed5a93e42c64a539133a6ab665ca6a9a4ae888",
+  "conduit": "9de23cdcfc7e9fbfe41fbda70401a12444023cf0",
+  "anari_sdk": "84c40ba040f93240a6428a993c64016ffa708396",
+  "anari_sdk_version": "0.16.0",
+  "viskores_base": "073ff20d5c8a83fca5f036ae64b5280c200763d0",
+  "viskores_status": "Uncommitted camera/depth/material and acceptance changes included; base alone is insufficient",
+  "viskores_tracked_diff_sha256": "30d3067b1d8aa4839867e2aa359434c3b2e02b11c4270f50a9fd4e54bd04835d",
+  "platform": "macOS-27.3-arm64-arm-64bit",
+  "backend": "ANARI-viskores via acceptance-only Serial hook; MPI/GPU disabled",
+  "raw_results": "/private/tmp/ascent-anari-acceptance/acceptance-safe",
+  "runs": [
+    {
+      "case": "vtkh_surface",
+      "backend": "native",
+      "test": "vtkh_raytracer.vtkh_serial_render",
+      "command": [
+        "/private/tmp/ascent-anari-acceptance/build/tests/vtkh/t_vtk-h_raytracer",
+        "--gtest_filter=vtkh_raytracer.vtkh_serial_render"
+      ],
+      "returncode": 0,
+      "seconds": 0.988096917,
+      "frames": [
+        "ray_tracer.json"
+      ],
+      "anari_device_executed": false,
+      "blocked": false,
+      "source_revision": "cc9980b410af34998379bedc6a7fa11a4fc08533",
+      "derived_variant": false,
+      "execution_verified": true
+    },
+    {
+      "case": "vtkh_surface",
+      "backend": "anari",
+      "test": "vtkh_raytracer.vtkh_serial_render",
+      "command": [
+        "/private/tmp/ascent-anari-acceptance/build/tests/vtkh/t_vtk-h_raytracer",
+        "--gtest_filter=vtkh_raytracer.vtkh_serial_render"
+      ],
+      "returncode": 0,
+      "seconds": 0.6091751249999999,
+      "frames": [
+        "ray_tracer.json"
+      ],
+      "anari_device_executed": true,
+      "blocked": false,
+      "source_revision": "cc9980b410af34998379bedc6a7fa11a4fc08533",
+      "derived_variant": false,
+      "execution_verified": true
+    },
+    {
+      "case": "vtkh_cell",
+      "backend": "native",
+      "test": "vtkh_raytracer.vtkh_serial_cell_field",
+      "command": [
+        "/private/tmp/ascent-anari-acceptance/build/tests/vtkh/t_vtk-h_raytracer",
+        "--gtest_filter=vtkh_raytracer.vtkh_serial_cell_field"
+      ],
+      "returncode": 0,
+      "seconds": 0.589533292,
+      "frames": [
+        "ray_tracer_cell.json"
+      ],
+      "anari_device_executed": false,
+      "blocked": false,
+      "source_revision": "cc9980b410af34998379bedc6a7fa11a4fc08533",
+      "derived_variant": true,
+      "execution_verified": true
+    },
+    {
+      "case": "vtkh_cell",
+      "backend": "anari",
+      "test": "vtkh_raytracer.vtkh_serial_cell_field",
+      "command": [
+        "/private/tmp/ascent-anari-acceptance/build/tests/vtkh/t_vtk-h_raytracer",
+        "--gtest_filter=vtkh_raytracer.vtkh_serial_cell_field"
+      ],
+      "returncode": 1,
+      "seconds": 0.3763499590000001,
+      "frames": [],
+      "anari_device_executed": false,
+      "blocked": true,
+      "source_revision": "cc9980b410af34998379bedc6a7fa11a4fc08533",
+      "derived_variant": true,
+      "execution_verified": false
+    },
+    {
+      "case": "ascent_surface",
+      "backend": "native",
+      "test": "ascent_render_3d.test_render_3d_render_default_runtime",
+      "command": [
+        "/private/tmp/ascent-anari-acceptance/build/tests/ascent/t_ascent_render_3d",
+        "--gtest_filter=ascent_render_3d.test_render_3d_render_default_runtime"
+      ],
+      "returncode": 0,
+      "seconds": 0.3758400000000002,
+      "frames": [
+        "tout_render_3d_default_runtime_000100.json"
+      ],
+      "anari_device_executed": false,
+      "blocked": false,
+      "source_revision": "cc9980b410af34998379bedc6a7fa11a4fc08533",
+      "derived_variant": false,
+      "execution_verified": true
+    },
+    {
+      "case": "ascent_surface",
+      "backend": "anari",
+      "test": "ascent_render_3d.test_render_3d_render_default_runtime",
+      "command": [
+        "/private/tmp/ascent-anari-acceptance/build/tests/ascent/t_ascent_render_3d",
+        "--gtest_filter=ascent_render_3d.test_render_3d_render_default_runtime"
+      ],
+      "returncode": 0,
+      "seconds": 0.3564123750000001,
+      "frames": [
+        "tout_render_3d_default_runtime_000100.json"
+      ],
+      "anari_device_executed": true,
+      "blocked": false,
+      "source_revision": "cc9980b410af34998379bedc6a7fa11a4fc08533",
+      "derived_variant": false,
+      "execution_verified": true
+    },
+    {
+      "case": "ascent_cell",
+      "backend": "native",
+      "test": "ascent_render_3d.acceptance_radial_cell",
+      "command": [
+        "/private/tmp/ascent-anari-acceptance/build/tests/ascent/t_ascent_render_3d",
+        "--gtest_filter=ascent_render_3d.acceptance_radial_cell"
+      ],
+      "returncode": 0,
+      "seconds": 0.3162139169999998,
+      "frames": [
+        "acceptance_radial_cell_000100.json"
+      ],
+      "anari_device_executed": false,
+      "blocked": false,
+      "source_revision": "cc9980b410af34998379bedc6a7fa11a4fc08533",
+      "derived_variant": true,
+      "execution_verified": true
+    },
+    {
+      "case": "ascent_cell",
+      "backend": "anari",
+      "test": "ascent_render_3d.acceptance_radial_cell",
+      "command": [
+        "/private/tmp/ascent-anari-acceptance/build/tests/ascent/t_ascent_render_3d",
+        "--gtest_filter=ascent_render_3d.acceptance_radial_cell"
+      ],
+      "returncode": 1,
+      "seconds": 0.09092229200000013,
+      "frames": [],
+      "anari_device_executed": false,
+      "blocked": true,
+      "source_revision": "cc9980b410af34998379bedc6a7fa11a4fc08533",
+      "derived_variant": true,
+      "execution_verified": false
+    },
+    {
+      "case": "ascent_range",
+      "backend": "native",
+      "test": "ascent_render_3d.test_render_3d_render_ascent_min_max",
+      "command": [
+        "/private/tmp/ascent-anari-acceptance/build/tests/ascent/t_ascent_render_3d",
+        "--gtest_filter=ascent_render_3d.test_render_3d_render_ascent_min_max"
+      ],
+      "returncode": 0,
+      "seconds": 0.33573587500000013,
+      "frames": [
+        "tout_render_3d_ascent_min_max_000100.json"
+      ],
+      "anari_device_executed": false,
+      "blocked": false,
+      "source_revision": "cc9980b410af34998379bedc6a7fa11a4fc08533",
+      "derived_variant": false,
+      "execution_verified": true
+    },
+    {
+      "case": "ascent_range",
+      "backend": "anari",
+      "test": "ascent_render_3d.test_render_3d_render_ascent_min_max",
+      "command": [
+        "/private/tmp/ascent-anari-acceptance/build/tests/ascent/t_ascent_render_3d",
+        "--gtest_filter=ascent_render_3d.test_render_3d_render_ascent_min_max"
+      ],
+      "returncode": 0,
+      "seconds": 0.35954575000000055,
+      "frames": [
+        "tout_render_3d_ascent_min_max_000100.json"
+      ],
+      "anari_device_executed": true,
+      "blocked": false,
+      "source_revision": "cc9980b410af34998379bedc6a7fa11a4fc08533",
+      "derived_variant": false,
+      "execution_verified": true
+    },
+    {
+      "case": "ascent_solid",
+      "backend": "native",
+      "test": "ascent_render_3d.test_render_3d_solid_color_no_field",
+      "command": [
+        "/private/tmp/ascent-anari-acceptance/build/tests/ascent/t_ascent_render_3d",
+        "--gtest_filter=ascent_render_3d.test_render_3d_solid_color_no_field"
+      ],
+      "returncode": 0,
+      "seconds": 0.1490334579999999,
+      "frames": [
+        "tout_render_3d_monochrome_no_field_000100.json"
+      ],
+      "anari_device_executed": false,
+      "blocked": false,
+      "source_revision": "cc9980b410af34998379bedc6a7fa11a4fc08533",
+      "derived_variant": false,
+      "execution_verified": true
+    },
+    {
+      "case": "ascent_solid",
+      "backend": "anari",
+      "test": "ascent_render_3d.test_render_3d_solid_color_no_field",
+      "command": [
+        "/private/tmp/ascent-anari-acceptance/build/tests/ascent/t_ascent_render_3d",
+        "--gtest_filter=ascent_render_3d.test_render_3d_solid_color_no_field"
+      ],
+      "returncode": 0,
+      "seconds": 0.1435132079999999,
+      "frames": [
+        "tout_render_3d_monochrome_no_field_000100.json"
+      ],
+      "anari_device_executed": true,
+      "blocked": false,
+      "source_revision": "cc9980b410af34998379bedc6a7fa11a4fc08533",
+      "derived_variant": false,
+      "execution_verified": true
+    },
+    {
+      "case": "ascent_camera2d",
+      "backend": "native",
+      "test": "ascent_render_2d.test_render_2d_cam",
+      "command": [
+        "/private/tmp/ascent-anari-acceptance/build/tests/ascent/t_ascent_render_2d",
+        "--gtest_filter=ascent_render_2d.test_render_2d_cam"
+      ],
+      "returncode": 0,
+      "seconds": 1.0717434579999994,
+      "frames": [
+        "tout_render_2d_uniform_2d_cam_view_1_000100.json",
+        "tout_render_2d_uniform_2d_cam_view_2_000100.json",
+        "tout_render_2d_uniform_2d_cam_view_3_000100.json",
+        "tout_render_2d_uniform_2d_cam_view_4_000100.json"
+      ],
+      "anari_device_executed": false,
+      "blocked": false,
+      "source_revision": "cc9980b410af34998379bedc6a7fa11a4fc08533",
+      "derived_variant": false,
+      "execution_verified": true
+    },
+    {
+      "case": "ascent_camera2d",
+      "backend": "anari",
+      "test": "ascent_render_2d.test_render_2d_cam",
+      "command": [
+        "/private/tmp/ascent-anari-acceptance/build/tests/ascent/t_ascent_render_2d",
+        "--gtest_filter=ascent_render_2d.test_render_2d_cam"
+      ],
+      "returncode": 1,
+      "seconds": 1.1834812500000007,
+      "frames": [
+        "tout_render_2d_uniform_2d_cam_view_1_000100.json",
+        "tout_render_2d_uniform_2d_cam_view_2_000100.json",
+        "tout_render_2d_uniform_2d_cam_view_3_000100.json",
+        "tout_render_2d_uniform_2d_cam_view_4_000100.json"
+      ],
+      "anari_device_executed": true,
+      "blocked": false,
+      "source_revision": "cc9980b410af34998379bedc6a7fa11a4fc08533",
+      "derived_variant": false,
+      "execution_verified": true
+    },
+    {
+      "case": "ascent_colormap",
+      "backend": "native",
+      "test": "ascent_render_3d.test_render_3d_compressed_color_table",
+      "command": [
+        "/private/tmp/ascent-anari-acceptance/build/tests/ascent/t_ascent_render_3d",
+        "--gtest_filter=ascent_render_3d.test_render_3d_compressed_color_table"
+      ],
+      "returncode": 0,
+      "seconds": 0.1322687499999997,
+      "frames": [
+        "tout_render_3d_compressed_color_table_000100.json"
+      ],
+      "anari_device_executed": false,
+      "blocked": false,
+      "source_revision": "cc9980b410af34998379bedc6a7fa11a4fc08533",
+      "derived_variant": false,
+      "execution_verified": true
+    },
+    {
+      "case": "ascent_colormap",
+      "backend": "anari",
+      "test": "ascent_render_3d.test_render_3d_compressed_color_table",
+      "command": [
+        "/private/tmp/ascent-anari-acceptance/build/tests/ascent/t_ascent_render_3d",
+        "--gtest_filter=ascent_render_3d.test_render_3d_compressed_color_table"
+      ],
+      "returncode": 0,
+      "seconds": 0.14003824999999992,
+      "frames": [
+        "tout_render_3d_compressed_color_table_000100.json"
+      ],
+      "anari_device_executed": true,
+      "blocked": false,
+      "source_revision": "cc9980b410af34998379bedc6a7fa11a4fc08533",
+      "derived_variant": false,
+      "execution_verified": true
+    },
+    {
+      "case": "ascent_volume",
+      "backend": "native",
+      "test": "ascent_render_3d.test_render_3d_compressed_color_table_hex",
+      "command": [
+        "/private/tmp/ascent-anari-acceptance/build/tests/ascent/t_ascent_render_3d",
+        "--gtest_filter=ascent_render_3d.test_render_3d_compressed_color_table_hex"
+      ],
+      "returncode": 0,
+      "seconds": 0.1408072090000001,
+      "frames": [
+        "tout_render_3d_compressed_color_table_hex_000100.json"
+      ],
+      "anari_device_executed": false,
+      "blocked": false,
+      "source_revision": "cc9980b410af34998379bedc6a7fa11a4fc08533",
+      "derived_variant": false,
+      "execution_verified": true
+    },
+    {
+      "case": "ascent_volume",
+      "backend": "anari",
+      "test": "ascent_render_3d.test_render_3d_compressed_color_table_hex",
+      "command": [
+        "/private/tmp/ascent-anari-acceptance/build/tests/ascent/t_ascent_render_3d",
+        "--gtest_filter=ascent_render_3d.test_render_3d_compressed_color_table_hex"
+      ],
+      "returncode": 1,
+      "seconds": 0.19305962500000007,
+      "frames": [
+        "tout_render_3d_compressed_color_table_hex_000100.json"
+      ],
+      "anari_device_executed": true,
+      "blocked": false,
+      "source_revision": "cc9980b410af34998379bedc6a7fa11a4fc08533",
+      "derived_variant": false,
+      "execution_verified": true
+    },
+    {
+      "case": "vtkh_batch",
+      "backend": "native",
+      "test": "vtkh_raytracer.vtkh_serial_batch",
+      "command": [
+        "/private/tmp/ascent-anari-acceptance/build/tests/vtkh/t_vtk-h_multi_render",
+        "--gtest_filter=vtkh_raytracer.vtkh_serial_batch"
+      ],
+      "returncode": 0,
+      "seconds": 3.585559666,
+      "frames": [
+        "batch_0.json",
+        "batch_1.json",
+        "batch_10.json",
+        "batch_2.json",
+        "batch_3.json",
+        "batch_4.json",
+        "batch_5.json",
+        "batch_6.json",
+        "batch_7.json",
+        "batch_8.json",
+        "batch_9.json"
+      ],
+      "anari_device_executed": false,
+      "blocked": false,
+      "source_revision": "cc9980b410af34998379bedc6a7fa11a4fc08533",
+      "derived_variant": false,
+      "execution_verified": true
+    },
+    {
+      "case": "vtkh_batch",
+      "backend": "anari",
+      "test": "vtkh_raytracer.vtkh_serial_batch",
+      "command": [
+        "/private/tmp/ascent-anari-acceptance/build/tests/vtkh/t_vtk-h_multi_render",
+        "--gtest_filter=vtkh_raytracer.vtkh_serial_batch"
+      ],
+      "returncode": 1,
+      "seconds": 2.3346697919999997,
+      "frames": [],
+      "anari_device_executed": false,
+      "blocked": true,
+      "source_revision": "cc9980b410af34998379bedc6a7fa11a4fc08533",
+      "derived_variant": false,
+      "execution_verified": false
+    },
+    {
+      "case": "vtkh_batch_point",
+      "backend": "native",
+      "test": "vtkh_raytracer.vtkh_serial_batch_point_acceptance",
+      "command": [
+        "/private/tmp/ascent-anari-acceptance/build/tests/vtkh/t_vtk-h_multi_render",
+        "--gtest_filter=vtkh_raytracer.vtkh_serial_batch_point_acceptance"
+      ],
+      "returncode": 0,
+      "seconds": 3.6107985,
+      "frames": [
+        "point_batch_0.json",
+        "point_batch_1.json",
+        "point_batch_10.json",
+        "point_batch_2.json",
+        "point_batch_3.json",
+        "point_batch_4.json",
+        "point_batch_5.json",
+        "point_batch_6.json",
+        "point_batch_7.json",
+        "point_batch_8.json",
+        "point_batch_9.json"
+      ],
+      "anari_device_executed": false,
+      "blocked": false,
+      "source_revision": "cc9980b410af34998379bedc6a7fa11a4fc08533",
+      "derived_variant": true,
+      "execution_verified": true
+    },
+    {
+      "case": "vtkh_batch_point",
+      "backend": "anari",
+      "test": "vtkh_raytracer.vtkh_serial_batch_point_acceptance",
+      "command": [
+        "/private/tmp/ascent-anari-acceptance/build/tests/vtkh/t_vtk-h_multi_render",
+        "--gtest_filter=vtkh_raytracer.vtkh_serial_batch_point_acceptance"
+      ],
+      "returncode": 0,
+      "seconds": 4.276842291,
+      "frames": [
+        "point_batch_0.json",
+        "point_batch_1.json",
+        "point_batch_10.json",
+        "point_batch_2.json",
+        "point_batch_3.json",
+        "point_batch_4.json",
+        "point_batch_5.json",
+        "point_batch_6.json",
+        "point_batch_7.json",
+        "point_batch_8.json",
+        "point_batch_9.json"
+      ],
+      "anari_device_executed": true,
+      "blocked": false,
+      "source_revision": "cc9980b410af34998379bedc6a7fa11a4fc08533",
+      "derived_variant": true,
+      "execution_verified": true
+    }
+  ],
+  "file_sha256": {
+    "/Users/dpn/proj/viskores/raytracing/viskores/viskores/interop/anari/testing/UnitTestANARIAscentFixtures.cxx": "54f504d129036ae266f77e441e9c0a6b24f7bde893ffd887c9da71e9b1c27188",
+    "/Users/dpn/proj/viskores/raytracing/viskores/viskores/interop/anari/testing/ascent/compare_acceptance.py": "98a29e42c24571feeb816c905bef0ea8188eb6441c0ab7a6941cd7d7d93c67fc",
+    "/Users/dpn/proj/viskores/raytracing/viskores/viskores/interop/anari/testing/ascent/run_acceptance.py": "9ba80668bd9f65ccad8cfa07b6978d413ed7c29c95c787593b0b3d7ff91edc06",
+    "/Users/dpn/proj/viskores/raytracing/viskores/viskores/interop/anari/testing/ascent/AcceptanceRenderer.hpp": "3868da5d668203ae6bacded72f64da776aabff561a2bd530cd5693eeebb03b7d",
+    "/Users/dpn/proj/viskores/raytracing/viskores/viskores/interop/anari/testing/ascent/acceptance.patch": "43eae4989dc76b6fa07f241606d24440e15b3dc008b418b5c34639a5a024180a",
+    "/private/tmp/ascent-anari-acceptance/build/tests/ascent/t_ascent_render_3d": "0b3e01d209f759302e5c788a1a1f8d67d55d1f3a2d4eb03496b0979fdba13643",
+    "/private/tmp/ascent-anari-acceptance/build/tests/ascent/t_ascent_render_2d": "1acd90261203e0c9fe23e508c44b329de9b3fc0e2d08b321ce600bdcf0710025",
+    "/private/tmp/ascent-anari-acceptance/build/tests/vtkh/t_vtk-h_raytracer": "d86ed664f6ba69ac573d2d88308eb37782512a08ccbac974bc95dc6023e386ac",
+    "/private/tmp/ascent-anari-acceptance/build/tests/vtkh/t_vtk-h_multi_render": "4916ee696c5142a244084c36552d6d1bac25be29571fc80b54b85c0fa61a3a18",
+    "/private/tmp/viskores-anari-depth/CMakeCache.txt": "32cb9faf76bcfce628cb7d1c5372066b51ede54d94f8f42a5ee89c7fe88fba18",
+    "/private/tmp/ascent-anari-acceptance/build/CMakeCache.txt": "63d684456e16d4527c055da229749f65e4139300ba618ff25968342dddf20a4a"
+  },
+  "verification": {
+    "anari_canvas_install": {
+      "passed": 13,
+      "skipped": 1,
+      "failed": [
+        "UnitTestANARIMapperVolume",
+        "UnitTestANARIScene"
+      ]
+    },
+    "native_rendering": {
+      "passed": 11,
+      "failed": 0
+    },
+    "source_in_install": "passed"
+  }
+}

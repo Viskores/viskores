@@ -29,7 +29,7 @@ void Array2D::unmap()
 {
   this->helium::Array2D::unmap();
   // Invalidate Viskores ArrayHandle
-  this->m_ViskoresArray.ReleaseResources();
+  this->m_ViskoresArray = viskores::cont::UnknownArrayHandle{};
 }
 
 viskores::cont::UnknownArrayHandle Array2D::dataAsViskoresArray() const

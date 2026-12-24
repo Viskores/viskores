@@ -7,6 +7,7 @@
 //============================================================================
 
 
+#include <viskores/cont/ErrorBadValue.h>
 #include <viskores/rendering/Camera.h>
 
 namespace viskores
@@ -15,6 +16,14 @@ namespace rendering
 {
 
 //---------------------------------------------------------------------------
+
+void Camera::SetOrthographicHeight(viskores::Float32 height)
+{
+  if (!viskores::IsFinite(height) || height < 0.f)
+    throw viskores::cont::ErrorBadValue("Orthographic height must be finite and nonnegative");
+  this->SetModeTo3D();
+  this->Camera3D.OrthographicHeight = height;
+}
 
 viskores::Matrix<viskores::Float32, 4, 4> Camera::CreateViewMatrix() const
 {
@@ -35,7 +44,7 @@ viskores::Matrix<viskores::Float32, 4, 4> Camera::CreateProjectionMatrix(
   if (this->ModeType == Camera::Mode::ThreeD)
   {
     return this->Camera3D.CreateProjectionMatrix(
-      screenWidth, screenHeight, this->NearPlane, this->FarPlane);
+      screenWidth, screenHeight, this->NearPlane, this->FarPlane, this->Camera3D.AspectRatio);
   }
   else
   {

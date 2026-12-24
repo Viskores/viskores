@@ -1,0 +1,17 @@
+[
+  {
+    "case": "ascent_volume",
+    "frame": "tout_render_3d_compressed_color_table_hex_000100.json",
+    "native_assertions_passed": true,
+    "anari_assertions_passed": true,
+    "execution_verified": true,
+    "renderer": "vtkh::VolumeRenderer",
+    "rgb_mae": 0.000964093953371048,
+    "rgb_max": 0.003921687602996826,
+    "finite_distance_mask_xor": 0,
+    "common_finite_distances": 128881,
+    "projected_depth_max": 1.1920928955078125e-07,
+    "distance_max": 0.0,
+    "parity": "pass"
+  }
+]

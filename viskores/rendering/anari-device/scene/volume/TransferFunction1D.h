@@ -16,8 +16,18 @@
 // helium
 #include <helium/utility/ChangeObserverPtr.h>
 // Viskores
+#include <vector>
 #include <viskores/Range.h>
 #include <viskores/cont/ColorTable.h>
+#include <viskores/rendering/raytracing/PartialComposite.h>
+
+namespace viskores
+{
+namespace rendering
+{
+class CanvasRayTracer;
+}
+}
 
 namespace viskores_device
 {
@@ -30,7 +40,25 @@ struct TransferFunction1D : public Volume
   void finalize() override;
 
   void render(viskores::rendering::Canvas& canvas,
-              const viskores::rendering::Camera& camera) const override;
+              const viskores::rendering::Camera& camera,
+              const Instance* instance = nullptr) const override;
+
+  // Internal segment path used by the frame compositor. Spacing is shared
+  // across domains; exits are Euclidean camera distances like entry depth.
+  void renderSegment(viskores::rendering::Canvas& canvas,
+                     const viskores::rendering::Camera& camera,
+                     const Instance* instance,
+                     float sampleDistance,
+                     viskores::cont::ArrayHandle<float>& exits) const;
+  float sampleDistanceOverride() const { return this->m_sampleDistanceOverride; }
+
+  bool isStructured() const;
+  std::vector<viskores::rendering::raytracing::PartialComposite<float>> renderUnstructuredSegments(
+    viskores::rendering::CanvasRayTracer& canvas,
+    const viskores::rendering::Camera& camera,
+    const Instance* instance,
+    float sampleDistance,
+    const viskores::cont::DataSet* prepared = nullptr) const;
 
   const SpatialField* spatialField() const;
   viskores::Bounds bounds() const override;
@@ -38,6 +66,11 @@ struct TransferFunction1D : public Volume
   bool isValid() const override;
 
 private:
+  void renderImpl(viskores::rendering::Canvas& canvas,
+                  const viskores::rendering::Camera& camera,
+                  const Instance* instance,
+                  float sampleDistance,
+                  viskores::cont::ArrayHandle<float>* exits) const;
   helium::ChangeObserverPtr<SpatialField> m_spatialField;
   viskores::Range m_valueRange;
   helium::ChangeObserverPtr<Array1D> m_colorArray;
@@ -46,7 +79,9 @@ private:
   viskores::Float32 m_alpha;
   viskores::Float32 m_unitDistance;
   viskores::Float32 m_sampleDistance;
+  viskores::Float32 m_sampleDistanceOverride{ 0.f };
   viskores::cont::ArrayHandle<viskores::Vec4f_32> m_colorMap;
+  viskores::cont::ArrayHandle<viskores::Float32> m_opacityMap;
 };
 
 } // namespace viskores_device

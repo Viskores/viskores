@@ -11,6 +11,7 @@
 #pragma once
 
 #include "SpatialField.h"
+#include "array/Array1D.h"
 #include "array/Array3D.h"
 // helium
 #include <helium/utility/ChangeObserverPtr.h>
@@ -24,9 +25,13 @@ struct StructuredRegularField : public SpatialField
 
   void commitParameters() override;
   void finalize() override;
+  bool isValid() const override;
 
 private:
   helium::ChangeObserverPtr<Array3D> m_dataArray;
+  helium::ChangeObserverPtr<Array1D> m_ghosts;
+  anari::math::float3 m_origin, m_spacing;
+  bool m_valid{ false };
 };
 
 } // namespace viskores_device
