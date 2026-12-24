@@ -252,6 +252,28 @@ bool CheckTransferFunctionRamp(anari_cpp::Device device,
   return ok;
 }
 
+void CheckFullOpacity(anari_cpp::Device device, anari_cpp::Frame frame, anari_cpp::World world)
+{
+  auto volume = MakeVolume(device, -1.f, 1.f);
+  const float opacity[] = { 0.f, 1.f };
+  const float range[] = { 0.f, 0.5f };
+  anari_cpp::setParameterArray1D(device, volume, "opacity", opacity, 2);
+  anari_cpp::setParameter(device, volume, "valueRange", ANARI_FLOAT32_BOX1, range);
+  // The slab's constant scalar 0.5 selects the opaque endpoint. A nonzero
+  // sample interval must give alpha 1 even when it is shorter than unitDistance.
+  for (float unitDistance : { 0.5f, 2.f })
+  {
+    anari_cpp::setParameter(device, volume, "unitDistance", unitDistance);
+    for (float step : { 0.25f, 0.125f })
+    {
+      SetStep(device, volume, step);
+      CheckConstant(Render(device, frame, world, { volume }), 1.f);
+    }
+  }
+  anari_cpp::release(device, volume);
+  std::cout << "Full opacity: transfer-function endpoint produces opaque red for all hits\n";
+}
+
 void CheckParameter(anari_cpp::Device device, anari_cpp::Frame frame, anari_cpp::World world)
 {
   auto volume = MakeVolume(device, -1.f, 1.f);
@@ -491,6 +513,7 @@ void RunTests()
   {
     anari_cpp::setParameter(device, camera, "height", 3.f);
     anari_cpp::commitParameters(device, camera);
+    CheckFullOpacity(device, frame, world);
     CheckParameter(device, frame, world);
     CheckPartitions(device, frame, world);
     CheckOrderingViews(device, frame, world);

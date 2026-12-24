@@ -56,7 +56,9 @@ static ANARILibrary loadViskoresTestLibrary()
     "viskores," VISKORES_TEST_ANARI_LIBRARY_DIRECTORY, testANARILibraryStatus, nullptr);
 }
 
-static void setColorMap(anari_cpp::Device d, viskores::interop::anari::ANARIMapper& mapper)
+static void setColorMap(anari_cpp::Device d,
+                        viskores::interop::anari::ANARIMapper& mapper,
+                        float upperOpacity = 1.f)
 {
   auto colorArray = anari_cpp::newArray1D(d, ANARI_FLOAT32_VEC3, 3);
   auto* colors = anari_cpp::map<viskores::Vec3f_32>(d, colorArray);
@@ -68,7 +70,7 @@ static void setColorMap(anari_cpp::Device d, viskores::interop::anari::ANARIMapp
   auto opacityArray = anari_cpp::newArray1D(d, ANARI_FLOAT32, 2);
   auto* opacities = anari_cpp::map<float>(d, opacityArray);
   opacities[0] = 0.f;
-  opacities[1] = 1.f;
+  opacities[1] = upperOpacity;
   anari_cpp::unmap(d, opacityArray);
 
   mapper.SetANARIColorMap(colorArray, opacityArray, true);
@@ -89,11 +91,14 @@ static void renderTestANARIImage(anari_cpp::Device d,
                                  viskores::Vec3f_32 cam_dir,
                                  viskores::Vec3f_32 cam_up,
                                  const std::string& imgName,
-                                 viskores::Vec2ui_32 imgSize = viskores::Vec2ui_32(1024, 768))
+                                 viskores::Vec2ui_32 imgSize = viskores::Vec2ui_32(1024, 768),
+                                 float volumeSamplingRate = 1.f)
 {
   auto renderer = anari_cpp::newObject<anari_cpp::Renderer>(d, "default");
   anari_cpp::setParameter(d, renderer, "background", viskores::Vec4f_32(0.3f, 0.3f, 0.3f, 1.f));
   anari_cpp::setParameter(d, renderer, "pixelSamples", 64);
+  if (volumeSamplingRate != 1.f)
+    anari_cpp::setParameter(d, renderer, "volumeSamplingRate", volumeSamplingRate);
   anari_cpp::commitParameters(d, renderer);
 
   auto camera = anari_cpp::newObject<anari_cpp::Camera>(d, "perspective");
