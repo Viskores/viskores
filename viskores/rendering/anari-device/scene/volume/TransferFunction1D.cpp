@@ -122,106 +122,19 @@ struct WriteVolumeEntryDepth : viskores::worklet::WorkletMapField
   }
 };
 
-struct ResizeArrayWorklet : viskores::worklet::WorkletMapField
+template <typename Tracer>
+class ANARIVolumeTracer : public Tracer
 {
-  ResizeArrayWorklet(viskores::Id inputSize, viskores::Id outputSize)
-    : IndexScale(static_cast<viskores::Float32>(inputSize - 1) /
-                 static_cast<viskores::Float32>(outputSize - 1))
+public:
+  ANARIVolumeTracer(const viskores::cont::ArrayHandle<viskores::Vec4f_32>& colors,
+                    const viskores::cont::ArrayHandle<viskores::Float32>& opacities,
+                    float sampleDistance,
+                    float unitDistance)
   {
+    this->SetColorMap(colors);
+    this->TransferOpacity = opacities;
+    this->SampleToUnitDistance = sampleDistance / unitDistance;
   }
-
-  using ControlSignature = void(WholeArrayIn inputArray, FieldOut outputArray);
-  using ExecutionSignature = void(OutputIndex, _1, _2);
-  using InputDomain = _2;
-
-  template <typename InputPortalType, typename T>
-  VISKORES_EXEC void operator()(viskores::Id outputIndex,
-                                const InputPortalType& inputPortal,
-                                T& outputValue) const
-  {
-    viskores::Float32 scaledIndex = outputIndex * this->IndexScale;
-    viskores::Id inputIndex = static_cast<viskores::Id>(viskores::Floor(scaledIndex));
-    T leftValue = inputPortal.Get(inputIndex);
-    T rightValue =
-      inputPortal.Get(viskores::Min(inputIndex + 1, inputPortal.GetNumberOfValues() - 1));
-    viskores::Float32 interp = scaledIndex - inputIndex;
-    outputValue = viskores::Lerp(leftValue, rightValue, interp);
-  }
-
-  viskores::Float32 IndexScale;
-};
-
-template <typename T>
-void ResizeArray(viskores::cont::ArrayHandle<T>& array, viskores::Id newSize)
-{
-  viskores::Id oldSize = array.GetNumberOfValues();
-
-  if (oldSize == newSize)
-  {
-    return;
-  }
-
-  if (oldSize == 1)
-  {
-    T value = array.ReadPortal().Get(0);
-    array.AllocateAndFill(newSize, value);
-    return;
-  }
-
-  viskores::cont::ArrayHandle<T> resizedArray;
-  resizedArray.Allocate(newSize);
-
-  viskores::cont::Invoker invoke;
-  invoke(ResizeArrayWorklet(array.GetNumberOfValues(), newSize), array, resizedArray);
-  array = resizedArray;
-}
-
-struct AdjustAlphaWorklet : viskores::worklet::WorkletMapField
-{
-  AdjustAlphaWorklet(viskores::Float32 sampleDistance, viskores::Float32 unitDistance)
-    : m_alphaSampleDistance(sampleDistance / unitDistance)
-  {
-  }
-
-  using ControlSignature = void(FieldIn opacities, FieldInOut colors);
-  VISKORES_EXEC void operator()(viskores::Float32 opacityParameter, viskores::Vec4f_32& color) const
-  {
-    // Multiply the opacity from the color parameter to the opacity from the opacity parameter.
-    // Typically only one is set, in which case the other is set to 1.0. Setting both is weird,
-    // but this is a rational response.
-    viskores::Float32 opacity = opacityParameter * color[3];
-
-    // The opacity given is based on the unit distance. We need to scale that
-    // to be the opacity for the sampling distance of the ray caster. This
-    // scaling is nonlinear.
-    //
-    // Opacity (α) scales exponentially with respect to the distance the ray
-    // travels through the material (d).
-    //
-    // α = 1 - exp(-τ·d)
-    //
-    // where τ is the "transparency coefficient" based on the absorption of the
-    // material, which is independent of the distance. Flipping this relationship,
-    // we get
-    //
-    // τ = -(1/d)·ln(1-α).
-    //
-    // We are given a unit distance, d_u, and an opacity based on that
-    // sampling distance, α_u. That means τ = -(1/d_u)·ln(1-α_u). Returning to
-    // the first equation defining α and substituting this τ and the ray caster's
-    // sample distance, d_s, we get the following opacity for the sample
-    // distance.
-    //
-    // α_s = 1 - (1 - α_u)^(d_s/d_u)
-    opacity =
-      opacity >= 1.f ? 1.f : 1.f - viskores::Pow(1.f - opacity, this->m_alphaSampleDistance);
-
-    // Store the opacity back in the color, which will be used for the transfer
-    // function lookup.
-    color[3] = opacity;
-  }
-
-  const viskores::Float32 m_alphaSampleDistance;
 };
 
 } // namespace
@@ -297,30 +210,19 @@ void TransferFunction1D::finalize()
     this->m_colorMap.AllocateAndFill(1, this->m_color);
   }
 
-  viskores::cont::Invoker invoke;
   if (this->m_opacityArray)
   {
-    viskores::cont::ArrayHandle<viskores::Float32> alphaMap;
-    this->m_opacityArray->dataAsViskoresArray().AsArrayHandle(alphaMap);
-
-    if (alphaMap.GetNumberOfValues() < this->m_colorMap.GetNumberOfValues())
-    {
-      ResizeArray(alphaMap, this->m_colorMap.GetNumberOfValues());
-    }
-    else
-    {
-      ResizeArray(this->m_colorMap, alphaMap.GetNumberOfValues());
-    }
-
-    invoke(AdjustAlphaWorklet(1.f, 1.f), alphaMap, this->m_colorMap);
+    this->m_opacityArray->dataAsViskoresArray().AsArrayHandle(this->m_opacityMap);
   }
   else
   {
-    invoke(
-      AdjustAlphaWorklet(1.f, 1.f),
-      viskores::cont::make_ArrayHandleConstant(this->m_alpha, this->m_colorMap.GetNumberOfValues()),
-      this->m_colorMap);
+    this->m_opacityMap = viskores::cont::make_ArrayHandle({ this->m_alpha });
   }
+  // An empty ANARI table must not be treated as a legacy color map.
+  if (this->m_colorMap.GetNumberOfValues() == 0)
+    this->m_colorMap = viskores::cont::make_ArrayHandle({ this->m_color });
+  if (this->m_opacityMap.GetNumberOfValues() == 0)
+    this->m_opacityMap = viskores::cont::make_ArrayHandle({ this->m_alpha });
 }
 
 void TransferFunction1D::render(viskores::rendering::Canvas& canvas,
@@ -369,7 +271,8 @@ void TransferFunction1D::renderImpl(viskores::rendering::Canvas& canvas,
     return;
   }
 
-  viskores::rendering::raytracing::VolumeRendererStructured tracer;
+  ANARIVolumeTracer<viskores::rendering::raytracing::VolumeRendererStructured> tracer(
+    this->m_colorMap, this->m_opacityMap, sampleDistance, this->m_unitDistance);
 
   viskores::Int32 width = (viskores::Int32)canvas.GetWidth();
   viskores::Int32 height = (viskores::Int32)canvas.GetHeight();
@@ -390,7 +293,6 @@ void TransferFunction1D::renderImpl(viskores::rendering::Canvas& canvas,
   tracer.SetUseRayAlignedSampling(exits != nullptr);
 
   tracer.SetData(coords, field, cellSet, this->m_valueRange);
-  tracer.SetColorMap(this->colorMap(sampleDistance));
 
   tracer.Render(rays);
   if (instance)
@@ -424,18 +326,6 @@ void TransferFunction1D::renderImpl(viskores::rendering::Canvas& canvas,
          rays.MinDistance,
          rays.MaxDistance,
          depths);
-}
-
-viskores::cont::ArrayHandle<viskores::Vec4f_32> TransferFunction1D::colorMap(
-  float sampleDistance) const
-{
-  viskores::cont::ArrayHandle<viskores::Vec4f_32> colors;
-  viskores::cont::ArrayCopy(this->m_colorMap, colors);
-  viskores::cont::Invoker invoke;
-  invoke(AdjustAlphaWorklet(sampleDistance, this->m_unitDistance),
-         viskores::cont::make_ArrayHandleConstant(1.f, colors.GetNumberOfValues()),
-         colors);
-  return colors;
 }
 
 bool TransferFunction1D::isStructured() const
@@ -486,7 +376,8 @@ TransferFunction1D::renderUnstructuredSegments(viskores::rendering::CanvasRayTra
   directions.Allocate(pixels);
   viskores::cont::Invoker invoke;
   invoke(ScatterWorldRays{}, rays.PixelIdx, rays.Origin, rays.Dir, origins, directions);
-  viskores::rendering::raytracing::ConnectivityTracer tracer;
+  ANARIVolumeTracer<viskores::rendering::raytracing::ConnectivityTracer> tracer(
+    this->m_colorMap, this->m_opacityMap, sampleDistance, this->m_unitDistance);
   const viskores::cont::Field ghosts(
     "ghosts",
     viskores::cont::Field::Association::Cells,
@@ -504,7 +395,6 @@ TransferFunction1D::renderUnstructuredSegments(viskores::rendering::CanvasRayTra
   tracer.SetVolumeData(
     data.GetField("data"), this->m_valueRange, data.GetCellSet(), coords, ghosts);
   tracer.SetSampleDistance(sampleDistance);
-  tracer.SetColorMap(this->colorMap(sampleDistance));
   tracer.SetUseRayAlignedSampling(true);
   tracer.ResetTimers();
   const auto traced = tracer.PartialTrace(rays);

@@ -22,6 +22,7 @@
 #include <viskores/cont/Invoker.h>
 #include <viskores/cont/Timer.h>
 #include <viskores/cont/TryExecute.h>
+#include <viskores/rendering/internal/VolumeColorMap.h>
 #include <viskores/rendering/raytracing/Logger.h>
 #include <viskores/rendering/raytracing/Ray.h>
 #include <viskores/rendering/raytracing/RayTracingTypeDefs.h>
@@ -208,10 +209,7 @@ template <typename DeviceAdapterTag, typename LocatorType>
 class Sampler : public viskores::worklet::WorkletMapField
 {
 private:
-  using ColorArrayHandle = typename viskores::cont::ArrayHandle<viskores::Vec4f_32>;
-  using ColorArrayPortal = typename ColorArrayHandle::ReadPortalType;
-  ColorArrayPortal ColorMap;
-  viskores::Id ColorMapSize;
+  viskores::rendering::internal::VolumeColorMap::Sampler ColorMap;
   viskores::Float32 MinScalar;
   viskores::Float32 SampleDistance;
   viskores::Float32 InverseDeltaScalar;
@@ -221,15 +219,14 @@ private:
 
 public:
   VISKORES_CONT
-  Sampler(const ColorArrayHandle& colorMap,
+  Sampler(const viskores::rendering::internal::VolumeColorMap::Sampler& colorMap,
           const viskores::Float32& minScalar,
           const viskores::Float32& maxScalar,
           const viskores::Float32& sampleDistance,
           const LocatorType& locator,
           const viskores::Float32& meshEpsilon,
-          bool rayAlignedSampling,
-          viskores::cont::Token& token)
-    : ColorMap(colorMap.PrepareForInput(DeviceAdapterTag(), token))
+          bool rayAlignedSampling)
+    : ColorMap(colorMap)
     , MinScalar(minScalar)
     , SampleDistance(sampleDistance)
     , InverseDeltaScalar(minScalar)
@@ -237,7 +234,6 @@ public:
     , MeshEpsilon(meshEpsilon)
     , RayAlignedSampling(rayAlignedSampling)
   {
-    ColorMapSize = colorMap.GetNumberOfValues() - 1;
     if ((maxScalar - minScalar) != 0.f)
     {
       InverseDeltaScalar = 1.f / (maxScalar - minScalar);
@@ -369,13 +365,7 @@ public:
       //normalize scalar
       finalScalar = (finalScalar - MinScalar) * InverseDeltaScalar;
 
-      auto colorIndex =
-        static_cast<viskores::Id>(finalScalar * static_cast<viskores::Float32>(ColorMapSize));
-      if (colorIndex < 0)
-        colorIndex = 0;
-      if (colorIndex > ColorMapSize)
-        colorIndex = ColorMapSize;
-      viskores::Vec4f_32 sampleColor = ColorMap.Get(colorIndex);
+      const auto sampleColor = this->ColorMap.Sample(finalScalar);
 
       //composite
       viskores::Float32 alpha = sampleColor[3] * (1.f - color[3]);
@@ -424,10 +414,7 @@ template <typename DeviceAdapterTag, typename LocatorType>
 class SamplerCellAssoc : public viskores::worklet::WorkletMapField
 {
 private:
-  using ColorArrayHandle = typename viskores::cont::ArrayHandle<viskores::Vec4f_32>;
-  using ColorArrayPortal = typename ColorArrayHandle::ReadPortalType;
-  ColorArrayPortal ColorMap;
-  viskores::Id ColorMapSize;
+  viskores::rendering::internal::VolumeColorMap::Sampler ColorMap;
   viskores::Float32 MinScalar;
   viskores::Float32 SampleDistance;
   viskores::Float32 InverseDeltaScalar;
@@ -437,15 +424,14 @@ private:
 
 public:
   VISKORES_CONT
-  SamplerCellAssoc(const ColorArrayHandle& colorMap,
+  SamplerCellAssoc(const viskores::rendering::internal::VolumeColorMap::Sampler& colorMap,
                    const viskores::Float32& minScalar,
                    const viskores::Float32& maxScalar,
                    const viskores::Float32& sampleDistance,
                    const LocatorType& locator,
                    const viskores::Float32& meshEpsilon,
-                   bool rayAlignedSampling,
-                   viskores::cont::Token& token)
-    : ColorMap(colorMap.PrepareForInput(DeviceAdapterTag(), token))
+                   bool rayAlignedSampling)
+    : ColorMap(colorMap)
     , MinScalar(minScalar)
     , SampleDistance(sampleDistance)
     , InverseDeltaScalar(minScalar)
@@ -453,7 +439,6 @@ public:
     , MeshEpsilon(meshEpsilon)
     , RayAlignedSampling(rayAlignedSampling)
   {
-    ColorMapSize = colorMap.GetNumberOfValues() - 1;
     if ((maxScalar - minScalar) != 0.f)
     {
       InverseDeltaScalar = 1.f / (maxScalar - minScalar);
@@ -548,13 +533,7 @@ public:
         scalar0 = viskores::Float32(scalars.Get(cellId));
         viskores::Float32 normalizedScalar = (scalar0 - MinScalar) * InverseDeltaScalar;
 
-        auto colorIndex = static_cast<viskores::Id>(normalizedScalar *
-                                                    static_cast<viskores::Float32>(ColorMapSize));
-        if (colorIndex < 0)
-          colorIndex = 0;
-        if (colorIndex > ColorMapSize)
-          colorIndex = ColorMapSize;
-        sampleColor = ColorMap.Get(colorIndex);
+        sampleColor = this->ColorMap.Sample(normalizedScalar);
 
         newCell = false;
       }
@@ -782,6 +761,10 @@ void VolumeRendererStructured::RenderOnDevice(viskores::rendering::raytracing::R
     throw viskores::cont::ErrorBadValue("Field not associated with cell set or points");
   }
   const bool isAssocPoints = ScalarField->IsPointField();
+  viskores::cont::Token colorToken;
+  const auto colorSampler = viskores::rendering::internal::VolumeColorMap(
+                              this->ColorMap, this->TransferOpacity, this->SampleToUnitDistance)
+                              .PrepareForExecution(Device{}, colorToken);
 
   if (IsUniformDataSet)
   {
@@ -797,14 +780,13 @@ void VolumeRendererStructured::RenderOnDevice(viskores::rendering::raytracing::R
     if (isAssocPoints)
     {
       auto sampler =
-        Sampler<Device, UniformLocatorAdapter<Device>>(ColorMap,
+        Sampler<Device, UniformLocatorAdapter<Device>>(colorSampler,
                                                        viskores::Float32(ScalarRange.Min),
                                                        viskores::Float32(ScalarRange.Max),
                                                        SampleDistance,
                                                        locator,
                                                        meshEpsilon,
-                                                       this->UseRayAlignedSampling,
-                                                       token);
+                                                       this->UseRayAlignedSampling);
       invoke(sampler,
              rays.Dir,
              rays.Origin,
@@ -816,14 +798,13 @@ void VolumeRendererStructured::RenderOnDevice(viskores::rendering::raytracing::R
     else
     {
       auto sampler =
-        SamplerCellAssoc<Device, UniformLocatorAdapter<Device>>(ColorMap,
+        SamplerCellAssoc<Device, UniformLocatorAdapter<Device>>(colorSampler,
                                                                 viskores::Float32(ScalarRange.Min),
                                                                 viskores::Float32(ScalarRange.Max),
                                                                 SampleDistance,
                                                                 locator,
                                                                 meshEpsilon,
-                                                                this->UseRayAlignedSampling,
-                                                                token);
+                                                                this->UseRayAlignedSampling);
       invoke(sampler,
              rays.Dir,
              rays.Origin,
@@ -846,14 +827,13 @@ void VolumeRendererStructured::RenderOnDevice(viskores::rendering::raytracing::R
     if (isAssocPoints)
     {
       auto sampler =
-        Sampler<Device, RectilinearLocatorAdapter<Device>>(ColorMap,
+        Sampler<Device, RectilinearLocatorAdapter<Device>>(colorSampler,
                                                            viskores::Float32(ScalarRange.Min),
                                                            viskores::Float32(ScalarRange.Max),
                                                            SampleDistance,
                                                            locator,
                                                            meshEpsilon,
-                                                           this->UseRayAlignedSampling,
-                                                           token);
+                                                           this->UseRayAlignedSampling);
       invoke(sampler,
              rays.Dir,
              rays.Origin,
@@ -865,14 +845,13 @@ void VolumeRendererStructured::RenderOnDevice(viskores::rendering::raytracing::R
     else
     {
       auto sampler = SamplerCellAssoc<Device, RectilinearLocatorAdapter<Device>>(
-        ColorMap,
+        colorSampler,
         viskores::Float32(ScalarRange.Min),
         viskores::Float32(ScalarRange.Max),
         SampleDistance,
         locator,
         meshEpsilon,
-        this->UseRayAlignedSampling,
-        token);
+        this->UseRayAlignedSampling);
       invoke(sampler,
              rays.Dir,
              rays.Origin,

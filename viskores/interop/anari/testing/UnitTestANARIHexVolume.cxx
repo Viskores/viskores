@@ -290,7 +290,6 @@ void Analytic(const Image& image,
       const int begin = int(std::ceil(phase)), end = int(std::ceil(exit / Step));
       const double alpha = transparent ? 0. : 1. - std::pow(.8, Step);
       viskores::Vec4f_64 expected(0.);
-      bool nearBin = false;
       for (int sample = begin; sample < end; ++sample)
       {
         viskores::Vec3f_64 color(.8, .25, .1);
@@ -300,9 +299,7 @@ void Analytic(const Image& image,
           const double hx = tapered ? 1. - .5 * w : 1.;
           const double hy = tapered ? 1. - .25 * w : 1.;
           const double u = (px / hx + 1.) * .5, v = (py / hy + 1.) * .5;
-          const double index = u * v * w * 255.;
-          nearBin = nearBin || std::abs(index - std::round(index)) < 2.e-4;
-          const double red = std::clamp(int(index), 0, 255) / 255.;
+          const double red = std::clamp(u * v * w, 0., 1.);
           color = { red, 1. - red, .2 };
         }
         const double weight = alpha * (1. - expected[3]);
@@ -310,8 +307,6 @@ void Analytic(const Image& image,
           expected[c] += color[c] * weight;
         expected[3] += weight;
       }
-      if (q1 && nearBin)
-        continue;
       const auto i = y * Width + x;
       const double depth = std::sqrt(dx * dx + dy * dy + entry * entry);
       VISKORES_TEST_ASSERT(

@@ -376,9 +376,7 @@ Image AnalyticSaddle(const Image& actual,
         {
           const double u = .5 * (px + 1.), v = .5 * (py + 1.);
           const double w = .5 * (cameraZ - sample * Step + 1. - warp * px * py);
-          const double bin = 255. * u * v * w;
-          ambiguous = ambiguous || std::abs(bin - std::round(bin)) < 2.e-4;
-          const double red = std::clamp(int(bin), 0, 255) / 255.;
+          const double red = std::clamp(u * v * w, 0., 1.);
           rgb = { red, 1. - red, .2 };
         }
         const double weight = (transparent ? 0. : 1. - std::pow(.8, Step)) * (1. - color[3]);
@@ -391,7 +389,7 @@ Image AnalyticSaddle(const Image& actual,
       const double depth = std::sqrt(dx * dx + dy * dy + entry * entry);
       reference.Depths[i] = float(depth);
       reference.Colors[i] = viskores::Vec4f_32(color);
-      // Avoid sample-plane/bin rounding ambiguity in the independent oracle.
+      // Avoid sample-plane rounding ambiguity in the independent oracle.
       const double phase = entry / Step;
       ambiguous = ambiguous || (entry != nearPlane && std::abs(phase - std::round(phase)) < 1.e-4);
       if (ambiguous)

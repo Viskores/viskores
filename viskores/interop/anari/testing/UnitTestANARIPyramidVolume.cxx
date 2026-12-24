@@ -326,9 +326,7 @@ Image Analytic(const Image& actual, const Config& cfg)
             const double u = .5 * (px / (q * (cfg.Trapezoid ? 1. - .5 * v : 1.)) + 1.);
             value = q * u * v;
           }
-          const double bin = 255. * value / cfg.RangeHigh;
-          ambiguous = ambiguous || std::abs(bin - std::round(bin)) < 2.e-4;
-          const double red = std::clamp(int(bin), 0, 255) / 255.;
+          const double red = std::clamp(value / cfg.RangeHigh, 0., 1.);
           rgb = { red, 1. - red, .2 };
         }
         const double weight =

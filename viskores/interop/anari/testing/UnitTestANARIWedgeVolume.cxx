@@ -297,9 +297,7 @@ Image Analytic(const Image& actual,
             (cameraZ - sample * double(Step) + 1.) / (sloped ? 2. + .25 * (px + 1.) : 2.);
           const double h = tapered ? 1. - .5 * t : 1.;
           const double r = (px + 1.) / (2. * h);
-          const double bin = 255. * r * t;
-          ambiguous = ambiguous || std::abs(bin - std::round(bin)) < 2.e-4;
-          const double red = std::clamp(int(bin), 0, 255) / 255.;
+          const double red = std::clamp(r * t, 0., 1.);
           rgb = { red, 1. - red, .2 };
         }
         const double alpha = (transparent ? 0. : 1. - std::pow(.8, Step)) * (1. - expected[3]);

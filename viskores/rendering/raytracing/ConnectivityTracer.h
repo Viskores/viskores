@@ -197,6 +197,9 @@ protected:
   viskores::Float32 BoundingBox[6];
 
   viskores::cont::ArrayHandle<viskores::Vec4f_32> ColorMap;
+  // ANARI samples the uncorrected color and opacity tables independently.
+  viskores::cont::ArrayHandle<viskores::Float32> TransferOpacity;
+  viskores::Float32 SampleToUnitDistance = 1.f;
   viskores::cont::ArrayHandle<viskores::Id4> AlignedTriangles;
 
   viskores::Vec4f_32 BackgroundColor;

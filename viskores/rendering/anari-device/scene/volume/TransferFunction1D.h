@@ -66,7 +66,6 @@ struct TransferFunction1D : public Volume
   bool isValid() const override;
 
 private:
-  viskores::cont::ArrayHandle<viskores::Vec4f_32> colorMap(float sampleDistance) const;
   void renderImpl(viskores::rendering::Canvas& canvas,
                   const viskores::rendering::Camera& camera,
                   const Instance* instance,
@@ -82,6 +81,7 @@ private:
   viskores::Float32 m_sampleDistance;
   viskores::Float32 m_sampleDistanceOverride{ 0.f };
   viskores::cont::ArrayHandle<viskores::Vec4f_32> m_colorMap;
+  viskores::cont::ArrayHandle<viskores::Float32> m_opacityMap;
 };
 
 } // namespace viskores_device

@@ -449,9 +449,7 @@ bool AnalyticPyramid(const Image& actual, const Options& options, float& maxColo
               .5 * ((px - (1. - q) * ax) / (q * (options.Shape == 1 ? 1. - .5 * v : 1.)) + 1.);
             value = q * u * v;
           }
-          const double bin = 255. * value / options.RangeHigh;
-          ambiguous = ambiguous || std::abs(bin - std::round(bin)) < 2.e-4;
-          const double red = std::clamp(int(bin), 0, 255) / 255.;
+          const double red = std::clamp(value / options.RangeHigh, 0., 1.);
           rgb = { red, 1. - red, .2 };
         }
         const double weight = (options.Transparent ? 0.

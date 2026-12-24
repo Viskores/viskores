@@ -544,20 +544,11 @@ void Analytic(const Grid& grid, const Options& options, const Image& image)
           {
             double value =
               options.CellData ? grid.Cell[cell] : NativeValue(px, py, 4. - sample * step);
-            const double scaled = std::clamp(value, 0., 1.) * (options.CellData ? 2. : 255.);
-            if (!options.CellData && std::abs(scaled - std::round(scaled)) < 2.e-5)
-              ambiguous = true;
-            const int bin = int(scaled);
-            viskores::Vec3f_64 rgb;
-            if (options.CellData)
-              rgb = bin == 0
-                ? viskores::Vec3f_64(0, 0, 1)
-                : (bin == 1 ? viskores::Vec3f_64(0, 1, 0) : viskores::Vec3f_64(1, 0, 0));
-            else
-            {
-              const double t = double(bin) / 255.;
-              rgb = { t, 1. - t, .2 };
-            }
+            const double t = std::clamp(value, 0., 1.);
+            const viskores::Vec3f_64 rgb = options.CellData
+              ? viskores::Vec3f_64(
+                  std::max(2. * t - 1., 0.), 1. - std::abs(2. * t - 1.), std::max(1. - 2. * t, 0.))
+              : viskores::Vec3f_64(t, 1. - t, .2);
             const double alpha = (1. - std::pow(.8, step)) * (1. - color[3]);
             for (int c = 0; c < 3; ++c)
               color[c] += alpha * rgb[c];

@@ -24,6 +24,7 @@
 #include <viskores/rendering/internal/Hexahedron.h>
 #include <viskores/rendering/internal/Pyramid.h>
 #include <viskores/rendering/internal/VolumeCell.h>
+#include <viskores/rendering/internal/VolumeColorMap.h>
 #include <viskores/rendering/internal/Wedge.h>
 #include <viskores/rendering/raytracing/BVHTraverser.h>
 #include <viskores/rendering/raytracing/Camera.h>
@@ -679,7 +680,7 @@ struct SampleAlignedInterval : viskores::worklet::WorkletMapField
                                 WholeArrayIn,
                                 ExecObject,
                                 ExecObject,
-                                WholeArrayIn,
+                                ExecObject,
                                 WholeArrayInOut);
   using ExecutionSignature =
     void(_1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, WorkIndex);
@@ -688,22 +689,22 @@ struct SampleAlignedInterval : viskores::worklet::WorkletMapField
             typename Scalars,
             typename Ghosts,
             typename Locator,
-            typename Colors,
             typename Buffer>
-  VISKORES_EXEC void operator()(const viskores::Vec<T, 3>& origin,
-                                const viskores::Vec<T, 3>& direction,
-                                T& entry,
-                                T exit,
-                                T limit,
-                                viskores::UInt8& status,
-                                const Vertices& vertices,
-                                const Scalars& scalars,
-                                const Ghosts& ghosts,
-                                const MeshConnectivity& mesh,
-                                const Locator& locator,
-                                const Colors& colors,
-                                const Buffer& buffer,
-                                viskores::Id ray) const
+  VISKORES_EXEC void operator()(
+    const viskores::Vec<T, 3>& origin,
+    const viskores::Vec<T, 3>& direction,
+    T& entry,
+    T exit,
+    T limit,
+    viskores::UInt8& status,
+    const Vertices& vertices,
+    const Scalars& scalars,
+    const Ghosts& ghosts,
+    const MeshConnectivity& mesh,
+    const Locator& locator,
+    const viskores::rendering::internal::VolumeColorMap::Sampler& colors,
+    const Buffer& buffer,
+    viskores::Id ray) const
   {
     viskores::Vec4f_32 color(0.f);
     // A cell-face interval has one owner, including rays lying exactly in a
@@ -830,13 +831,7 @@ struct SampleAlignedInterval : viskores::worklet::WorkletMapField
       }
       else
         value = static_cast<float>(scalars.Get(cell));
-      const auto last = colors.GetNumberOfValues() - 1;
-      const auto at =
-        viskores::Min(last,
-                      viskores::Max(viskores::Id(0),
-                                    static_cast<viskores::Id>((value - MinScalar) * InvDelta *
-                                                              static_cast<float>(last))));
-      const auto sample = colors.Get(at);
+      const auto sample = colors.Sample((value - MinScalar) * InvDelta);
       const float alpha = sample[3] * (1.f - color[3]);
       for (int c = 0; c < 3; ++c)
         color[c] += sample[c] * alpha;
@@ -1095,7 +1090,8 @@ std::vector<PartialComposite<T>> ConnectivityTracer::AlignedPartialTrace(Ray<T>&
            this->GhostField.GetData().ExtractComponent<viskores::UInt8>(0),
            this->MeshContainer,
            &this->Locator,
-           this->ColorMap,
+           viskores::rendering::internal::VolumeColorMap(
+             this->ColorMap, this->TransferOpacity, this->SampleToUnitDistance),
            rays.Buffers.at(0).Buffer);
     partial.Buffer = rays.Buffers.at(0).Copy();
     viskores::cont::ArrayCopy(rays.PixelIdx, partial.PixelIds);

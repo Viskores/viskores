@@ -12,6 +12,7 @@ set(headers
   Wedge.h
   Pyramid.h
   VolumeCell.h
+  VolumeColorMap.h
   OpenGLHeaders.h
   )
 

@@ -418,9 +418,7 @@ bool AnalyticPrism(const Image& actual, const Options& options, float& maxColor,
           const double z = cameraZ - sample * step;
           const double t = (z + 1.) / (options.Shape == 2 ? 2. + .25 * (px + 1.) : 2.);
           const double r = .5 * (px / (options.Shape == 1 ? 1. - .5 * t : 1.) + 1.);
-          const double bin = 255. * r * t;
-          ambiguous = ambiguous || std::abs(bin - std::round(bin)) < 2.e-4;
-          const double red = std::clamp(int(bin), 0, 255) / 255.;
+          const double red = std::clamp(r * t, 0., 1.);
           rgb = { red, 1. - red, .2 };
         }
         const double alpha =

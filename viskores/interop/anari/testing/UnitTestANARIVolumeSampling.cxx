@@ -139,6 +139,119 @@ void CheckConstant(const Image& image, float expectedAlpha)
   VISKORES_TEST_ASSERT(hits > 0 && misses > 0, "Fixture must contain hits and misses");
 }
 
+// Orthographic rays travel along -z through a unit-thick slab. The scalar
+// s = (x + 1) / 2 varies across the image and is constant along each ray.
+bool CheckTransferFunctionRamp(anari_cpp::Device device,
+                               anari_cpp::Frame frame,
+                               anari_cpp::World world)
+{
+  auto volume = MakeVolume(device, -1.f, 1.f);
+  auto data = anari_cpp::newArray3D(device, ANARI_FLOAT32, 2, 2, 2);
+  auto* values = anari_cpp::map<float>(device, data);
+  for (int i = 0; i < 8; ++i)
+    values[i] = float(i % 2);
+  anari_cpp::unmap(device, data);
+  auto field = anari_cpp::newObject<anari_cpp::SpatialField>(device, "structuredRegular");
+  anari_cpp::setAndReleaseParameter(device, field, "data", data);
+  anari_cpp::setParameter(device, field, "origin", viskores::Vec3f_32(-1.f, -1.f, 0.f));
+  anari_cpp::setParameter(device, field, "spacing", viskores::Vec3f_32(2.f, 2.f, 1.f));
+  anari_cpp::commitParameters(device, field);
+  anari_cpp::setAndReleaseParameter(device, volume, "value", field);
+
+  constexpr float tolerance = 2.e-5f;
+  bool ok = true;
+  for (int entries : { 2, 17 })
+  {
+    // The dense table represents the same linear functions and puts a knot at
+    // every test scalar, providing a control for lookup between table entries.
+    std::vector<viskores::Vec3f_32> colors;
+    std::vector<float> opacities;
+    for (int i = 0; i < entries; ++i)
+    {
+      const float scalar = float(i) / float(entries - 1);
+      colors.emplace_back(scalar, 0.f, 1.f - scalar);
+      opacities.push_back(0.2f + 0.6f * scalar);
+    }
+    for (bool opacityRamp : { false, true })
+    {
+      if (opacityRamp)
+      {
+        anari_cpp::setParameter(device, volume, "color", viskores::Vec3f_32(1.f, 0.f, 0.f));
+        anari_cpp::setParameterArray1D(device, volume, "opacity", opacities.data(), entries);
+      }
+      else
+      {
+        anari_cpp::setParameterArray1D(device, volume, "color", colors.data(), entries);
+        anari_cpp::setParameter(device, volume, "opacity", 0.36f);
+      }
+      for (float unitDistance : { 0.5f, 2.f })
+      {
+        anari_cpp::setParameter(device, volume, "unitDistance", unitDistance);
+        for (float step : { 0.25f, 0.125f })
+        {
+          SetStep(device, volume, step);
+          const auto image = Render(device, frame, world, { volume });
+          float maxColorError = 0.f, maxAlphaError = 0.f;
+          for (unsigned int column : { 15u, 18u, 24u, 30u, 33u })
+          {
+            // The probe camera spans [-2, 2] with 48 rays at integer pixel coordinates.
+            const float scalar = float(column - 12u) / 24.f;
+            const auto pixel = (Height / 2) * Width + column;
+            const auto actual = image.Colors[pixel];
+            VISKORES_TEST_ASSERT(std::isfinite(image.Depths[pixel]) && actual[3] > 0.f,
+                                 "Ramp probe must hit the slab at column ",
+                                 column);
+            const auto expectedColor = opacityRamp ? viskores::Vec3f_32(1.f, 0.f, 0.f)
+                                                   : viskores::Vec3f_32(scalar, 0.f, 1.f - scalar);
+            const float unitOpacity = opacityRamp ? 0.2f + 0.6f * scalar : 0.36f;
+            // Composing 1 / step equal samples leaves transmittance
+            // (1 - unitOpacity)^(1 / unitDistance) through the unit slab.
+            const float expectedAlpha = 1.f - std::pow(1.f - unitOpacity, 1.f / unitDistance);
+            for (int c = 0; c < 3; ++c)
+              maxColorError =
+                std::max(maxColorError, std::abs(actual[c] / actual[3] - expectedColor[c]));
+            maxAlphaError = std::max(maxAlphaError, std::abs(actual[3] - expectedAlpha));
+            if (scalar == 0.5f)
+              std::cout << "Ramp midpoint: " << (opacityRamp ? "opacity" : "color")
+                        << ", entries=" << entries << ", step=" << step
+                        << ", unitDistance=" << unitDistance << ", measured=" << actual
+                        << ", expected="
+                        << viskores::Vec4f_32(expectedColor[0] * expectedAlpha,
+                                              expectedColor[1] * expectedAlpha,
+                                              expectedColor[2] * expectedAlpha,
+                                              expectedAlpha)
+                        << '\n';
+          }
+          std::cout << "Ramp errors: " << (opacityRamp ? "opacity" : "color")
+                    << ", entries=" << entries << ", step=" << step
+                    << ", unitDistance=" << unitDistance << ", max RGB=" << maxColorError
+                    << ", max alpha=" << maxAlphaError << '\n';
+          ok = ok && maxColorError < tolerance && maxAlphaError < tolerance;
+        }
+      }
+    }
+  }
+  // The tables have different knot positions. At s = 1/4 the RGBA
+  // lookup gives (0.5, 0, 0.5, 0.4), and the opacity table gives 0.35.
+  const viskores::Vec4f_32 rgba[] = { { 0.f, 0.f, 1.f, 0.2f },
+                                      { 1.f, 0.f, 0.f, 0.6f },
+                                      { 0.f, 1.f, 0.f, 0.4f } };
+  const float opacity[] = { 0.2f, 0.8f };
+  anari_cpp::setParameterArray1D(device, volume, "color", rgba, 3);
+  anari_cpp::setParameterArray1D(device, volume, "opacity", opacity, 2);
+  anari_cpp::setParameter(device, volume, "unitDistance", 0.5f);
+  SetStep(device, volume, 0.125f);
+  const auto mixed = Render(device, frame, world, { volume });
+  const auto actual = mixed.Colors[(Height / 2) * Width + 18u];
+  const float alpha = 1.f - std::pow(1.f - 0.4f * 0.35f, 2.f);
+  const viskores::Vec4f_32 expected(0.5f * alpha, 0.f, 0.5f * alpha, alpha);
+  std::cout << "RGBA with independent opacity table: measured=" << actual
+            << ", expected=" << expected << '\n';
+  ok = ok && test_equal(actual, expected, tolerance);
+  anari_cpp::release(device, volume);
+  return ok;
+}
+
 void CheckParameter(anari_cpp::Device device, anari_cpp::Frame frame, anari_cpp::World world)
 {
   auto volume = MakeVolume(device, -1.f, 1.f);
@@ -352,12 +465,13 @@ void RunTests()
   const char* library = std::getenv("VISKORES_TEST_ANARI_LIBRARY");
   if (library && std::string(library) != "viskores")
     VISKORES_TEST_SKIP("Volume sampling regression targets the Viskores device extension");
+  const bool probe = std::getenv("VISKORES_TEST_VOLUME_RAMP") != nullptr;
   auto device = loadANARIDevice();
   auto camera = anari_cpp::newObject<anari_cpp::Camera>(device, "orthographic");
   anari_cpp::setParameter(device, camera, "position", viskores::Vec3f_32(0.f, 0.f, 4.f));
   anari_cpp::setParameter(device, camera, "direction", viskores::Vec3f_32(0.f, 0.f, -1.f));
   anari_cpp::setParameter(device, camera, "up", viskores::Vec3f_32(0.f, 1.f, 0.f));
-  anari_cpp::setParameter(device, camera, "height", 3.f);
+  anari_cpp::setParameter(device, camera, "height", 2.f);
   anari_cpp::setParameter(device, camera, "aspect", 2.f);
   anari_cpp::commitParameters(device, camera);
   auto renderer = anari_cpp::newObject<anari_cpp::Renderer>(device, "default");
@@ -369,15 +483,23 @@ void RunTests()
   anari_cpp::setParameter(device, frame, "channel.color", ANARI_FLOAT32_VEC4);
   anari_cpp::setParameter(device, frame, "channel.depth", ANARI_FLOAT32);
   anari_cpp::setParameter(device, frame, "world", world);
-  anari_cpp::setAndReleaseParameter(device, frame, "camera", camera);
+  anari_cpp::setParameter(device, frame, "camera", camera);
   anari_cpp::setAndReleaseParameter(device, frame, "renderer", renderer);
   anari_cpp::commitParameters(device, frame);
-  CheckParameter(device, frame, world);
-  CheckPartitions(device, frame, world);
-  CheckOrderingViews(device, frame, world);
+  const bool rampMatches = CheckTransferFunctionRamp(device, frame, world);
+  if (!probe)
+  {
+    anari_cpp::setParameter(device, camera, "height", 3.f);
+    anari_cpp::commitParameters(device, camera);
+    CheckParameter(device, frame, world);
+    CheckPartitions(device, frame, world);
+    CheckOrderingViews(device, frame, world);
+  }
+  anari_cpp::release(device, camera);
   anari_cpp::release(device, frame);
   anari_cpp::release(device, world);
   anari_cpp::release(device, device);
+  VISKORES_TEST_ASSERT(rampMatches, "Analytic transfer-function ramp does not match");
 }
 }
 
