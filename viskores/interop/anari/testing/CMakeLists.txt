@@ -158,7 +158,8 @@ if (Viskores_ENABLE_MPI)
   set_tests_properties(UnitTestANARIMPIWarpedHexVolume_mpi PROPERTIES PROCESSORS 3 TIMEOUT 180)
   set_tests_properties(UnitTestANARIMPIWedgeVolume_mpi PROPERTIES PROCESSORS 3 TIMEOUT 180)
   set_tests_properties(UnitTestANARIMPIPyramidVolume_mpi PROPERTIES PROCESSORS 3 TIMEOUT 180)
-  set_tests_properties(UnitTestANARIMPIMixedVolume_mpi PROPERTIES PROCESSORS 3 TIMEOUT 180)
+  set_tests_properties(UnitTestANARIMPIMixedVolume_mpi PROPERTIES
+    PROCESSORS 3 TIMEOUT 180 ENVIRONMENT "VISKORES_TEST_ANARI_VOLUME_REFERENCE=1")
   set_tests_properties(UnitTestANARIMPIGhostVolume_mpi PROPERTIES PROCESSORS 3 TIMEOUT 180)
   set_tests_properties(UnitTestANARIMPIRectilinearVolume_mpi PROPERTIES PROCESSORS 3 TIMEOUT 240)
   foreach(ranks 1 2)
@@ -186,7 +187,8 @@ if (Viskores_ENABLE_MPI)
         --viskores-device=serial --viskores-write-dir=${Viskores_BINARY_DIR}
         ${MPIEXEC_POSTFLAGS})
     set_tests_properties(UnitTestANARIMPIMixedVolume_${ranks}_ranks PROPERTIES
-      PROCESSORS ${ranks} RUN_SERIAL TRUE TIMEOUT 180)
+      PROCESSORS ${ranks} RUN_SERIAL TRUE TIMEOUT 180
+      ENVIRONMENT "VISKORES_TEST_ANARI_VOLUME_REFERENCE=1")
   endforeach()
   foreach(ranks 1 2)
     add_test(NAME UnitTestANARIMPIPyramidVolume_${ranks}_ranks
