@@ -15,6 +15,8 @@
 #include <chrono>
 #include <climits>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 #include <exception>
 #include <random>
 #include <stdexcept>
@@ -1241,17 +1243,244 @@ bool Frame::prepareMPICommunicator()
   return true;
 }
 
+namespace
+{
+constexpr int OpaqueComponents = 6;
+constexpr std::size_t OpaqueDepth = 4;
+const std::array<float, OpaqueComponents> OpaqueMiss{
+  { 0.f, 0.f, 0.f, 0.f, viskores::Infinity32(), 1.001f }
+};
+
+struct OpaqueHits
+{
+  std::vector<int> Pixels;
+  std::vector<float> Values;
+};
+
+bool OpaqueRanksReady(MPI_Comm comm, bool ready)
+{
+  const int local = ready ? 1 : 0;
+  int allReady = 0;
+  return MPI_Allreduce(&local, &allReady, 1, MPI_INT, MPI_MIN, comm) == MPI_SUCCESS &&
+    allReady == 1;
+}
+
+std::size_t OpaqueHitOffsets(const std::vector<int>& counts, std::vector<int>& offsets)
+{
+  offsets.resize(counts.size());
+  int total = 0;
+  for (std::size_t i = 0; i < counts.size(); ++i)
+  {
+    if (counts[i] > INT_MAX / OpaqueComponents - total)
+      throw std::runtime_error("Opaque exchange exceeds MPI displacement limits");
+    offsets[i] = total;
+    total += counts[i];
+  }
+  return static_cast<std::size_t>(total);
+}
+
+std::vector<float> CompositeOpaqueTile(const OpaqueHits& hits, int begin, int end)
+{
+  std::vector<float> tile(static_cast<std::size_t>(end - begin) * OpaqueComponents);
+  for (std::size_t i = 0; i < tile.size(); i += OpaqueComponents)
+    std::copy(OpaqueMiss.begin(), OpaqueMiss.end(), tile.data() + i);
+
+  // Alltoallv stores each source's contribution in communicator rank order.
+  // Strict comparison keeps the lowest communicator rank for equal depths.
+  for (std::size_t i = 0; i < hits.Pixels.size(); ++i)
+  {
+    float* pixel =
+      tile.data() + static_cast<std::size_t>(hits.Pixels[i] - begin) * OpaqueComponents;
+    const float* candidate = hits.Values.data() + i * OpaqueComponents;
+    if (candidate[OpaqueDepth] < pixel[OpaqueDepth])
+      std::copy_n(candidate, OpaqueComponents, pixel);
+  }
+  return tile;
+}
+
+bool DistributeOpaqueHits(MPI_Comm comm,
+                          int rank,
+                          const std::vector<int>& tileBoundaries,
+                          const std::vector<int>& sendCounts,
+                          const OpaqueHits& local,
+                          std::vector<float>& image)
+{
+  const auto tiles = sendCounts.size();
+  const auto ownTile = static_cast<std::size_t>(rank);
+  std::vector<int> sendOffsets, receiveCounts, receiveOffsets, valueCounts;
+  OpaqueHits received;
+  bool ready = true;
+  try
+  {
+    OpaqueHitOffsets(sendCounts, sendOffsets);
+    receiveCounts.resize(tiles);
+    valueCounts = sendCounts;
+    for (auto& count : valueCounts)
+      count *= OpaqueComponents;
+  }
+  catch (...)
+  {
+    ready = false;
+  }
+  if (!OpaqueRanksReady(comm, ready))
+    return false;
+
+  ready = MPI_Alltoall(sendCounts.data(), 1, MPI_INT, receiveCounts.data(), 1, MPI_INT, comm) ==
+    MPI_SUCCESS;
+  try
+  {
+    if (ready)
+    {
+      const auto total = OpaqueHitOffsets(receiveCounts, receiveOffsets);
+      received.Pixels.resize(total);
+      received.Values.resize(total * OpaqueComponents);
+    }
+  }
+  catch (...)
+  {
+    ready = false;
+  }
+  if (!OpaqueRanksReady(comm, ready))
+    return false;
+
+  ready = MPI_Alltoallv(local.Pixels.data(),
+                        sendCounts.data(),
+                        sendOffsets.data(),
+                        MPI_INT,
+                        received.Pixels.data(),
+                        receiveCounts.data(),
+                        receiveOffsets.data(),
+                        MPI_INT,
+                        comm) == MPI_SUCCESS;
+  if (!OpaqueRanksReady(comm, ready))
+    return false;
+
+  // Reuse receive counts and offsets after the index exchange. The offset
+  // limits above also guarantee that scaling the counts to floats is safe.
+  for (std::size_t i = 0; i < tiles; ++i)
+  {
+    sendOffsets[i] *= OpaqueComponents;
+    receiveCounts[i] *= OpaqueComponents;
+    receiveOffsets[i] *= OpaqueComponents;
+  }
+
+  ready = MPI_Alltoallv(local.Values.data(),
+                        valueCounts.data(),
+                        sendOffsets.data(),
+                        MPI_FLOAT,
+                        received.Values.data(),
+                        receiveCounts.data(),
+                        receiveOffsets.data(),
+                        MPI_FLOAT,
+                        comm) == MPI_SUCCESS;
+  std::vector<float> tile;
+  std::vector<int> tileCounts, tileOffsets;
+  try
+  {
+    if (ready)
+    {
+      tile = CompositeOpaqueTile(received, tileBoundaries[ownTile], tileBoundaries[ownTile + 1]);
+      received = {};
+      if (rank == 0)
+      {
+        image.resize(static_cast<std::size_t>(tileBoundaries.back()) * OpaqueComponents);
+        tileCounts.resize(tiles);
+        tileOffsets.resize(tiles);
+        for (std::size_t i = 0; i < tiles; ++i)
+        {
+          tileCounts[i] = (tileBoundaries[i + 1] - tileBoundaries[i]) * OpaqueComponents;
+          tileOffsets[i] = tileBoundaries[i] * OpaqueComponents;
+        }
+      }
+    }
+  }
+  catch (...)
+  {
+    ready = false;
+  }
+  if (!OpaqueRanksReady(comm, ready))
+    return false;
+
+  // Only final pixels are collected on the communicator root.
+  ready = MPI_Gatherv(tile.data(),
+                      static_cast<int>(tile.size()),
+                      MPI_FLOAT,
+                      image.data(),
+                      tileCounts.data(),
+                      tileOffsets.data(),
+                      MPI_FLOAT,
+                      0,
+                      comm) == MPI_SUCCESS;
+  return OpaqueRanksReady(comm, ready);
+}
+
+bool CheckOpaqueGatherReference(MPI_Comm comm,
+                                int rank,
+                                int ranks,
+                                int pixels,
+                                const OpaqueHits& hits,
+                                const std::vector<float>& image)
+{
+  std::vector<float> send, gathered;
+  bool ready = true;
+  try
+  {
+    send = CompositeOpaqueTile(hits, 0, pixels);
+    if (rank == 0)
+    {
+      if (send.size() > gathered.max_size() / static_cast<std::size_t>(ranks))
+        throw std::runtime_error("Opaque reference image exceeds storage limits");
+      gathered.resize(send.size() * static_cast<std::size_t>(ranks));
+    }
+  }
+  catch (...)
+  {
+    ready = false;
+  }
+  if (!OpaqueRanksReady(comm, ready))
+    return false;
+
+  ready = MPI_Gather(send.data(),
+                     static_cast<int>(send.size()),
+                     MPI_FLOAT,
+                     gathered.data(),
+                     static_cast<int>(send.size()),
+                     MPI_FLOAT,
+                     0,
+                     comm) == MPI_SUCCESS;
+  if (ready && rank == 0)
+  {
+    for (std::size_t i = 0; i < send.size(); i += OpaqueComponents)
+    {
+      const float* nearest = OpaqueMiss.data();
+      for (int source = 0; source < ranks; ++source)
+      {
+        const float* candidate =
+          gathered.data() + static_cast<std::size_t>(source) * send.size() + i;
+        if (candidate[OpaqueDepth] < nearest[OpaqueDepth])
+          nearest = candidate;
+      }
+      ready =
+        ready && std::memcmp(image.data() + i, nearest, OpaqueComponents * sizeof(float)) == 0;
+    }
+  }
+  return OpaqueRanksReady(comm, ready);
+}
+} // namespace
+
 bool Frame::compositeOpaqueMPI(bool localError)
 {
   if (!this->prepareMPICommunicator())
     return false;
+  const auto comm = this->m_communicator;
   localError = localError || this->m_mpiOptOut ||
     this->m_originalCommunicator != this->m_requestedCommunicator;
   int ranks = 1;
-  MPI_Comm_rank(this->m_communicator, &this->m_mpiRank);
-  MPI_Comm_size(this->m_communicator, &ranks);
+  MPI_Comm_rank(comm, &this->m_mpiRank);
+  MPI_Comm_size(comm, &ranks);
+  const bool checkReference = std::getenv("VISKORES_TEST_ANARI_OPAQUE_REFERENCE") != nullptr;
 
-  // Catch incompatible buffer layouts before entering an image-sized gather.
+  // Agree on image layout and the optional test reference before any payload.
   unsigned long long parameters[] = { this->m_frameData.size[0],
                                       this->m_frameData.size[1],
                                       static_cast<unsigned long long>(this->m_colorType),
@@ -1259,62 +1488,75 @@ bool Frame::compositeOpaqueMPI(bool localError)
                                       this->deviceState()->mpiDevice ? this->m_distributedId : 0,
                                       this->deviceState()->mpiDevice && this->m_world
                                         ? this->m_world->distributedId()
-                                        : 0 };
-  unsigned long long low[6], high[6];
-  MPI_Allreduce(parameters, low, 6, MPI_UNSIGNED_LONG_LONG, MPI_MIN, this->m_communicator);
-  MPI_Allreduce(parameters, high, 6, MPI_UNSIGNED_LONG_LONG, MPI_MAX, this->m_communicator);
-  for (int i = 0; i < 6; ++i)
+                                        : 0,
+                                      checkReference ? 1ull : 0ull };
+  unsigned long long low[7]{}, high[7]{};
+  const int minResult = MPI_Allreduce(parameters, low, 7, MPI_UNSIGNED_LONG_LONG, MPI_MIN, comm);
+  const int maxResult = MPI_Allreduce(parameters, high, 7, MPI_UNSIGNED_LONG_LONG, MPI_MAX, comm);
+  localError = localError || minResult != MPI_SUCCESS || maxResult != MPI_SUCCESS;
+  for (int i = 0; i < 7; ++i)
     localError = localError || low[i] != high[i];
-  const auto pixels =
-    static_cast<std::size_t>(this->m_frameData.size[0]) * this->m_frameData.size[1];
-  localError = localError || pixels > static_cast<std::size_t>(INT_MAX) / 6 ||
+
+  const auto pixelCount =
+    static_cast<std::uint64_t>(this->m_frameData.size[0]) * this->m_frameData.size[1];
+  localError = localError || pixelCount > static_cast<std::uint64_t>(INT_MAX / OpaqueComponents) ||
     this->m_primIdType != ANARI_UNKNOWN || this->m_objIdType != ANARI_UNKNOWN ||
     this->m_instIdType != ANARI_UNKNOWN;
-  std::vector<float> send, gathered;
+  const int pixels = localError ? 0 : static_cast<int>(pixelCount);
+  OpaqueHits local;
+  std::vector<int> tileBoundaries, sendCounts;
+  std::vector<float> image;
   try
   {
     if (!localError)
     {
-      send.resize(pixels * 6);
-      if (this->m_mpiRank == 0)
-        gathered.resize(pixels * 6 * static_cast<std::size_t>(ranks));
+      tileBoundaries.resize(static_cast<std::size_t>(ranks) + 1);
+      sendCounts.resize(ranks);
+      for (std::size_t i = 0; i < tileBoundaries.size(); ++i)
+        tileBoundaries[i] = static_cast<int>((pixelCount * i) / static_cast<unsigned int>(ranks));
+
       const auto colors = this->Canvas.GetColorBuffer().ReadPortal();
       const auto depths = this->Canvas.GetDistancesToCamera().ReadPortal();
       const auto projected = this->Canvas.GetDepthBuffer().ReadPortal();
-      for (std::size_t i = 0; i < pixels; ++i)
+      for (std::size_t tile = 0; tile < sendCounts.size(); ++tile)
       {
-        const auto depth = depths.Get(static_cast<viskores::Id>(i));
-        const auto color = colors.Get(static_cast<viskores::Id>(i));
-        const bool hit = std::isfinite(depth) && depth >= 0.f;
-        if (hit)
+        for (int i = tileBoundaries[tile]; i < tileBoundaries[tile + 1]; ++i)
         {
+          const float depth = depths.Get(i);
+          if (!std::isfinite(depth) || depth < 0.f)
+            continue;
+          const auto color = colors.Get(i);
           localError = localError || std::abs(color[3] - 1.f) > 1.e-6f;
           for (int c = 0; c < 4; ++c)
             localError = localError || !std::isfinite(color[c]);
+          ++sendCounts[tile];
+          local.Pixels.push_back(i);
+          local.Values.insert(local.Values.end(),
+                              { color[0], color[1], color[2], color[3], depth, projected.Get(i) });
         }
-        for (int c = 0; c < 4; ++c)
-          send[6 * i + c] = hit ? color[c] : 0.f;
-        send[6 * i + 4] = hit ? depth : viskores::Infinity32();
-        send[6 * i + 5] = hit ? projected.Get(static_cast<viskores::Id>(i)) : 1.001f;
       }
+
+      if (ranks == 1 && !localError)
+        image = CompositeOpaqueTile(local, 0, pixels);
     }
   }
   catch (...)
   {
     localError = true;
   }
-  int error = localError ? 1 : 0, globalError = 0;
-  MPI_Allreduce(&error, &globalError, 1, MPI_INT, MPI_MAX, this->m_communicator);
-  if (!globalError)
+
+  bool ready = OpaqueRanksReady(comm, !localError);
+  if (ready && ranks > 1)
+    ready = DistributeOpaqueHits(comm, this->m_mpiRank, tileBoundaries, sendCounts, local, image);
+  if (ready && checkReference)
   {
-    MPI_Gather(send.data(),
-               static_cast<int>(send.size()),
-               MPI_FLOAT,
-               this->m_mpiRank == 0 ? gathered.data() : nullptr,
-               static_cast<int>(send.size()),
-               MPI_FLOAT,
-               0,
-               this->m_communicator);
+    ready = CheckOpaqueGatherReference(comm, this->m_mpiRank, ranks, pixels, local, image);
+    if (!ready)
+      reportMessage(ANARI_SEVERITY_ERROR, "Opaque MPI gather reference comparison failed");
+  }
+
+  if (ready)
+  {
     try
     {
       if (this->m_mpiRank == 0)
@@ -1322,41 +1564,27 @@ bool Frame::compositeOpaqueMPI(bool localError)
         auto colors = this->Canvas.GetColorBuffer().WritePortal();
         auto depths = this->Canvas.GetDistancesToCamera().WritePortal();
         auto projected = this->Canvas.GetDepthBuffer().WritePortal();
-        for (std::size_t i = 0; i < pixels; ++i)
+        for (int i = 0; i < pixels; ++i)
         {
-          float closest = viskores::Infinity32(), z = 1.001f;
-          viskores::Vec4f_32 color(0.f);
-          // Strict comparison chooses the lowest communicator rank on ties.
-          for (int rank = 0; rank < ranks; ++rank)
-          {
-            const auto offset = (static_cast<std::size_t>(rank) * pixels + i) * 6;
-            if (gathered[offset + 4] < closest)
-            {
-              closest = gathered[offset + 4];
-              z = gathered[offset + 5];
-              color = {
-                gathered[offset], gathered[offset + 1], gathered[offset + 2], gathered[offset + 3]
-              };
-            }
-          }
-          colors.Set(static_cast<viskores::Id>(i), color);
-          depths.Set(static_cast<viskores::Id>(i), closest);
-          projected.Set(static_cast<viskores::Id>(i), z);
+          const auto* pixel = image.data() + static_cast<std::size_t>(i) * OpaqueComponents;
+          colors.Set(i, { pixel[0], pixel[1], pixel[2], pixel[3] });
+          depths.Set(i, pixel[OpaqueDepth]);
+          projected.Set(i, pixel[5]);
         }
       }
     }
     catch (...)
     {
-      error = 1;
+      localError = true;
     }
-    MPI_Allreduce(&error, &globalError, 1, MPI_INT, MPI_MAX, this->m_communicator);
+    ready = OpaqueRanksReady(comm, !localError);
   }
-  this->m_mpiError = globalError != 0;
+  this->m_mpiError = !ready;
   if (this->m_mpiError)
     reportMessage(ANARI_SEVERITY_ERROR,
                   "Collective opaque MPI frame rejected: local failure, unsupported content, or "
                   "mismatched channels/size");
-  return !this->m_mpiError;
+  return ready;
 }
 bool Frame::compositeVolumesMPI(const std::vector<InstancedVolume>& volumes)
 {

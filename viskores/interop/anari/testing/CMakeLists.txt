@@ -132,7 +132,8 @@ if (Viskores_ENABLE_MPI)
     set_tests_properties(UnitTestANARIAutomaticAMR_${amrMode} PROPERTIES
       PROCESSORS ${amrRanks} RUN_SERIAL TRUE TIMEOUT 180)
   endforeach()
-  set_tests_properties(UnitTestANARIMPIOpaque_mpi PROPERTIES PROCESSORS 3)
+  set_tests_properties(UnitTestANARIMPIOpaque_mpi PROPERTIES
+    PROCESSORS 3 ENVIRONMENT "VISKORES_TEST_ANARI_OPAQUE_REFERENCE=1")
   foreach(ranks 1 2)
     add_test(NAME UnitTestANARIMPIOpaque_${ranks}_ranks
       COMMAND ${MPIEXEC} ${MPIEXEC_NUMPROC_FLAG} ${ranks} ${MPIEXEC_PREFLAGS}

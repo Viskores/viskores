@@ -17,7 +17,8 @@
 
 namespace
 {
-constexpr unsigned int Width = 160, Height = 120;
+// An odd pixel count exercises uneven image ownership at 2 and 3 ranks.
+constexpr unsigned int Width = 161, Height = 121;
 int WorldSize = 1;
 struct Image
 {
