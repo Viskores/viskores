@@ -51,17 +51,14 @@ protected:
   viskores::Id Width;
   viskores::Float32 DoubleInvHeight;
   viskores::Float32 DoubleInvWidth;
-  viskores::Vec3f_32 Origin;
 
 public:
   VISKORES_CONT
   RayMapCanvas(const viskores::Matrix<viskores::Float32, 4, 4>& inverseProjView,
                const viskores::Id width,
-               const viskores::Id height,
-               const viskores::Vec3f_32& origin)
+               const viskores::Id height)
     : InverseProjView(inverseProjView)
     , Width(width)
-    , Origin(origin)
   {
     VISKORES_ASSERT(width > 0);
     VISKORES_ASSERT(height > 0);
@@ -94,7 +91,8 @@ public:
     p[0] = position[0] / position[3];
     p[1] = position[1] / position[3];
     p[2] = position[2] / position[3];
-    p = p - this->Origin;
+    // each ray has its own origin: only in 3D, this is the position of the camera
+    p = p - origin;
 
 
     maxDistance = viskores::Magnitude(p);
