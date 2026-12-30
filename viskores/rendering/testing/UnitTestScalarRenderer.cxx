@@ -176,6 +176,9 @@ void ScalarRendererInputWithoutTrianglesTests()
   renderer.Render(camera);
 
   renderer.SetInput(vertices);
+  viskores::rendering::raytracing::Logger* logger =
+    viskores::rendering::raytracing::Logger::GetInstance();
+  logger->Clear();
   bool threw = false;
   try
   {
@@ -188,6 +191,13 @@ void ScalarRendererInputWithoutTrianglesTests()
   VISKORES_TEST_ASSERT(threw,
                        "An input without triangles should not render the triangles of an "
                        "earlier input");
+
+  const std::string log = logger->GetStream().str();
+  const std::string closedEntry = "scalar_render >\n";
+  VISKORES_TEST_ASSERT(
+    log.size() >= closedEntry.size() &&
+      log.compare(log.size() - closedEntry.size(), closedEntry.size(), closedEntry) == 0,
+    "A failed render should close its log entry");
 }
 
 void ScalarRendererRaysTests()

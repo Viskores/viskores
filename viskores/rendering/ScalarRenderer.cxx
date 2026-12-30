@@ -184,61 +184,70 @@ ScalarRenderer::Result ScalarRenderer::RenderRays(
   viskores::cont::Timer timer;
   timer.Start();
 
-  // add fields, without the fields of an earlier render
-  this->Internals->Tracer.ClearFields();
-  const viskores::Id numFields = this->Internals->DataSet.GetNumberOfFields();
-  std::map<std::string, viskores::Range> rangeMap;
-  for (viskores::Id i = 0; i < numFields; ++i)
-  {
-    const auto& field = this->Internals->DataSet.GetField(i);
-    // Only fields on the points or the cells have values at the surface, e.g., a field of
-    // the whole data set has none.
-    const bool onSurface = field.IsPointField() || field.IsCellField();
-    if (onSurface && field.GetData().GetNumberOfComponents() == 1)
-    {
-      auto ranges = field.GetRange();
-      rangeMap[field.GetName()] = ranges.ReadPortal().Get(0);
-      this->Internals->Tracer.AddField(field);
-    }
-  }
-
-  if (camera != nullptr)
-  {
-    this->Internals->Tracer.Render(rays, Internals->DefaultValue, *camera);
-  }
-  else
-  {
-    this->Internals->Tracer.Render(rays, Internals->DefaultValue);
-  }
-
-  using ArrayF32 = viskores::cont::ArrayHandle<viskores::Float32>;
-  std::vector<ArrayF32> res;
-  std::vector<std::string> names;
-  const size_t numBuffers = rays.Buffers.size();
-  viskores::Id expandSize =
-    static_cast<viskores::Id>(Internals->Width) * static_cast<viskores::Id>(Internals->Height);
-
-  for (size_t i = 0; i < numBuffers; ++i)
-  {
-    raytracing::ChannelBuffer<viskores::Float32> buffer = rays.Buffers[i];
-    raytracing::ChannelBuffer<viskores::Float32> expanded =
-      buffer.ExpandBuffer(rays.PixelIdx, expandSize, Internals->DefaultValue);
-    res.push_back(expanded.Buffer);
-    names.push_back(buffer.GetName());
-  }
-
-  raytracing::ChannelBuffer<viskores::Float32> depthChannel(1, rays.NumRays);
-  depthChannel.Buffer = rays.Distance;
-  raytracing::ChannelBuffer<viskores::Float32> depthExpanded =
-    depthChannel.ExpandBuffer(rays.PixelIdx, expandSize, Internals->DefaultValue);
-
   Result result;
-  result.Width = Internals->Width;
-  result.Height = Internals->Height;
-  result.Scalars = res;
-  result.ScalarNames = names;
-  result.Ranges = rangeMap;
-  result.Depths = depthExpanded.Buffer;
+  try
+  {
+    // add fields, without the fields of an earlier render
+    this->Internals->Tracer.ClearFields();
+    const viskores::Id numFields = this->Internals->DataSet.GetNumberOfFields();
+    std::map<std::string, viskores::Range> rangeMap;
+    for (viskores::Id i = 0; i < numFields; ++i)
+    {
+      const auto& field = this->Internals->DataSet.GetField(i);
+      // Only fields on the points or the cells have values at the surface, e.g., a field of
+      // the whole data set has none.
+      const bool onSurface = field.IsPointField() || field.IsCellField();
+      if (onSurface && field.GetData().GetNumberOfComponents() == 1)
+      {
+        auto ranges = field.GetRange();
+        rangeMap[field.GetName()] = ranges.ReadPortal().Get(0);
+        this->Internals->Tracer.AddField(field);
+      }
+    }
+
+    if (camera != nullptr)
+    {
+      this->Internals->Tracer.Render(rays, Internals->DefaultValue, *camera);
+    }
+    else
+    {
+      this->Internals->Tracer.Render(rays, Internals->DefaultValue);
+    }
+
+    using ArrayF32 = viskores::cont::ArrayHandle<viskores::Float32>;
+    std::vector<ArrayF32> res;
+    std::vector<std::string> names;
+    const size_t numBuffers = rays.Buffers.size();
+    viskores::Id expandSize =
+      static_cast<viskores::Id>(Internals->Width) * static_cast<viskores::Id>(Internals->Height);
+
+    for (size_t i = 0; i < numBuffers; ++i)
+    {
+      raytracing::ChannelBuffer<viskores::Float32> buffer = rays.Buffers[i];
+      raytracing::ChannelBuffer<viskores::Float32> expanded =
+        buffer.ExpandBuffer(rays.PixelIdx, expandSize, Internals->DefaultValue);
+      res.push_back(expanded.Buffer);
+      names.push_back(buffer.GetName());
+    }
+
+    raytracing::ChannelBuffer<viskores::Float32> depthChannel(1, rays.NumRays);
+    depthChannel.Buffer = rays.Distance;
+    raytracing::ChannelBuffer<viskores::Float32> depthExpanded =
+      depthChannel.ExpandBuffer(rays.PixelIdx, expandSize, Internals->DefaultValue);
+
+    result.Width = Internals->Width;
+    result.Height = Internals->Height;
+    result.Scalars = res;
+    result.ScalarNames = names;
+    result.Ranges = rangeMap;
+    result.Depths = depthExpanded.Buffer;
+  }
+  catch (...)
+  {
+    // do not leave the log entry open
+    logger->CloseLogEntry(tot_timer.GetElapsedTime());
+    throw;
+  }
 
   viskores::Float64 time = timer.GetElapsedTime();
   logger->AddLogData("write_to_canvas", time);
