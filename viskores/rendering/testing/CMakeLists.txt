@@ -30,6 +30,7 @@ set(unit_tests
 set(unit_tests_device
   UnitTestRayTracingTriangleIntersections.cxx
   UnitTestRayTracingBuffer.cxx
+  UnitTestRayTracingCamera.cxx
 )
 
 viskores_unit_tests(SOURCES ${unit_tests} DEVICE_SOURCES ${unit_tests_device})

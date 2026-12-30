@@ -107,8 +107,10 @@ public:
     i += Minx;
     j += Miny;
     // Write out the global pixelId
-    ray_dir = nlook + delta_x * ((2.f * viskores::Float32(i) - viskores::Float32(w)) / 2.0f) +
-      delta_y * ((2.f * viskores::Float32(j) - viskores::Float32(h)) / 2.0f);
+    const viskores::Float32 pixelCenterX = viskores::Float32(i) + 0.5f;
+    const viskores::Float32 pixelCenterY = viskores::Float32(j) + 0.5f;
+    ray_dir = nlook + delta_x * ((2.f * pixelCenterX - viskores::Float32(w)) / 2.0f) +
+      delta_y * ((2.f * pixelCenterY - viskores::Float32(h)) / 2.0f);
 
     viskores::Float32 dot = viskores::Dot(ray_dir, ray_dir);
     viskores::Float32 sq_mag = viskores::Sqrt(dot);
@@ -410,13 +412,15 @@ public:
     // Write out the global pixelId
     pixelIndex = static_cast<viskores::Id>(j * w + i);
 
+    const Precision pixelCenterX = Precision(i) + Precision(0.5f);
+    const Precision pixelCenterY = Precision(j) + Precision(0.5f);
     viskores::Vec<Precision, 3> ray_dir = nlook +
       delta_x *
-        (((Precision(ViewportRight) - Precision(ViewportLeft)) * Precision(i) +
+        (((Precision(ViewportRight) - Precision(ViewportLeft)) * pixelCenterX +
           (Precision(ViewportLeft) - Precision(panX)) * Precision(w)) /
          2.0f) +
       delta_y *
-        (((Precision(ViewportTop) - Precision(ViewportBottom)) * Precision(j) +
+        (((Precision(ViewportTop) - Precision(ViewportBottom)) * pixelCenterY +
           (Precision(ViewportBottom) - Precision(panY)) * Precision(h)) /
          2.0f);
 
@@ -1078,8 +1082,10 @@ void Camera::CreateDebugRayImp(viskores::Vec2i_32 pixel, Ray<Precision>& rays)
   viskores::Vec<Precision, 3> ray_dir;
   int i = viskores::Int32(pixelIndex) % this->Width;
   int j = viskores::Int32(pixelIndex) / this->Height;
-  ray_dir = nlook + delta_x * ((2.f * Precision(i) - Precision(this->Width)) / 2.0f) +
-    delta_y * ((2.f * Precision(j) - Precision(this->Height)) / 2.0f);
+  const Precision pixelCenterX = Precision(i) + Precision(0.5f);
+  const Precision pixelCenterY = Precision(j) + Precision(0.5f);
+  ray_dir = nlook + delta_x * ((2.f * pixelCenterX - Precision(this->Width)) / 2.0f) +
+    delta_y * ((2.f * pixelCenterY - Precision(this->Height)) / 2.0f);
 
   Precision dot = viskores::Dot(ray_dir, ray_dir);
   Precision sq_mag = viskores::Sqrt(dot);

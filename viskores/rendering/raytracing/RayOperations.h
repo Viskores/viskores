@@ -79,8 +79,9 @@ public:
                                 const DepthPortalType& depths) const
   {
     viskores::Vec4f_32 position;
-    position[0] = static_cast<viskores::Float32>(pixelId % this->Width);
-    position[1] = static_cast<viskores::Float32>(pixelId / this->Width);
+    // rays go through the center of their pixel
+    position[0] = static_cast<viskores::Float32>(pixelId % this->Width) + 0.5f;
+    position[1] = static_cast<viskores::Float32>(pixelId / this->Width) + 0.5f;
     position[2] = static_cast<viskores::Float32>(depths.Get(pixelId));
     position[3] = 1;
     // transform into normalized device coordinates (-1,1)

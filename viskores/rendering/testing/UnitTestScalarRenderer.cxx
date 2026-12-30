@@ -62,12 +62,13 @@ viskores::Float32 RenderCenterShading(viskores::cont::DataSet& dataSet,
                                       bool setLightPosition,
                                       const viskores::Vec3f_32& lightPosition)
 {
-  // A 2x2 image has a ray at (1, 1) that passes through the camera's look-at
-  // point. Sampling that ray gives an analytically predictable intersection
-  // at the origin for the triangle used by this test.
-  constexpr viskores::Int32 width = 2;
-  constexpr viskores::Int32 height = 2;
-  constexpr viskores::Id centerPixel = 3;
+  // Rays pass through the centers of the pixels, so the center pixel of a 3x3
+  // image has a ray that passes through the camera's look-at point. Sampling
+  // that ray gives an analytically predictable intersection at the origin for
+  // the triangle used by this test.
+  constexpr viskores::Int32 width = 3;
+  constexpr viskores::Int32 height = 3;
+  constexpr viskores::Id centerPixel = 4;
 
   viskores::rendering::ScalarRenderer renderer;
   renderer.SetInput(dataSet);

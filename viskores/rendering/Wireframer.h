@@ -335,11 +335,12 @@ private:
     {
       point[i] = temp[i] / temp[3];
     }
-    // Scale to canvas width and height
+    // Scale to canvas width and height. Integer positions are the centers of the pixels, where
+    // the rays of a surface render pass, too.
     point[0] =
-      (point[0] * 0.5f + 0.5f) * viskores::Float32(SubsetWidth) + viskores::Float32(XOffset);
-    point[1] =
-      (point[1] * 0.5f + 0.5f) * viskores::Float32(SubsetHeight) + viskores::Float32(YOffset);
+      (point[0] * 0.5f + 0.5f) * viskores::Float32(SubsetWidth) + viskores::Float32(XOffset) - 0.5f;
+    point[1] = (point[1] * 0.5f + 0.5f) * viskores::Float32(SubsetHeight) +
+      viskores::Float32(YOffset) - 0.5f;
     // Convert from -1/+1 to 0/+1 range
     point[2] = point[2] * 0.5f + 0.5f;
     // Offset the point to a bit towards the camera. This is to ensure that the front faces of
