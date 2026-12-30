@@ -11,6 +11,8 @@
 #include <viskores/cont/ErrorBadValue.h>
 #include <viskores/io/VTKDataSetWriter.h>
 #include <viskores/rendering/ScalarRenderer.h>
+#include <viskores/rendering/raytracing/Logger.h>
+#include <viskores/rendering/raytracing/ScalarRenderer.h>
 #include <viskores/rendering/testing/RenderTest.h>
 
 #include <algorithm>
@@ -179,7 +181,8 @@ void ScalarRendererRaysTests()
   VISKORES_TEST_ASSERT(foundScalar, "The point field should be rendered");
 }
 
-bool GetLightPositionThrows(const viskores::rendering::ScalarRenderer& renderer)
+template <typename RendererType>
+bool GetLightPositionThrows(const RendererType& renderer)
 {
   try
   {
@@ -190,6 +193,42 @@ bool GetLightPositionThrows(const viskores::rendering::ScalarRenderer& renderer)
     return true;
   }
   return false;
+}
+
+void ScalarRendererFailedRenderTests()
+{
+  // A render that fails its input checks changes neither the camera, which
+  // GetLightPosition returns, nor the log.
+  viskores::rendering::Camera camera;
+  camera.SetPosition(viskores::Vec3f_32(0.f, 0.f, 3.f));
+  camera.SetLookAt(viskores::Vec3f_32(0.f, 0.f, 0.f));
+  camera.SetViewUp(viskores::Vec3f_32(0.f, 1.f, 0.f));
+  camera.SetClippingRange(0.1f, 10.f);
+
+  viskores::rendering::raytracing::Camera rayCamera = camera.CreateRaytracingCamera(2, 2);
+  viskores::rendering::raytracing::Ray<viskores::Float32> rays;
+  rayCamera.CreateRays(rays, MakeTriangleDataSet().GetCoordinateSystem().GetBounds());
+
+  viskores::rendering::raytracing::Logger* logger =
+    viskores::rendering::raytracing::Logger::GetInstance();
+  logger->Clear();
+
+  // no fields and no intersector
+  viskores::rendering::raytracing::ScalarRenderer renderer;
+  bool threw = false;
+  try
+  {
+    renderer.Render(rays, -1.f, rayCamera);
+  }
+  catch (const viskores::cont::ErrorBadValue&)
+  {
+    threw = true;
+  }
+  VISKORES_TEST_ASSERT(threw, "A render without fields should throw");
+  VISKORES_TEST_ASSERT(GetLightPositionThrows(renderer),
+                       "A failed render should not set the camera");
+  VISKORES_TEST_ASSERT(logger->GetStream().str().empty(),
+                       "A failed render should not leave an open log entry");
 }
 
 void ScalarRendererLightPositionWithoutCameraTests()
@@ -237,6 +276,7 @@ void RunTests()
   RenderTests();
   ScalarRendererLightPositionTests();
   ScalarRendererRaysTests();
+  ScalarRendererFailedRenderTests();
   ScalarRendererLightPositionWithoutCameraTests();
 }
 
