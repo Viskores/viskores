@@ -10,6 +10,8 @@
 #include <viskores/cont/DataSet.h>
 #include <viskores/cont/DataSetBuilderUniform.h>
 #include <viskores/cont/testing/Testing.h>
+#include <viskores/filter/uncertainty/ContourMAGICAnalytical.h>
+#include <viskores/filter/uncertainty/ContourMAGICMonteCarlo.h>
 #include <viskores/filter/uncertainty/ContourUncertainGaussianCorrelated.h>
 #include <viskores/filter/uncertainty/ContourUncertainGaussianIndependent.h>
 
@@ -61,7 +63,8 @@ void TestContourUncertainGaussianCorrelated()
   viskores::cont::DataSet input = MakeGaussianCorrelatedTestDataSet<viskores::FloatDefault>(0.0f);
   const viskores::FloatDefault isovalue = 50.0;
 
-  viskores::filter::uncertainty::ContourUncertainGaussianCorrelated correlatedFilter;
+  viskores::filter::uncertainty::ContourMAGICAnalytical correlatedFilter;
+  correlatedFilter.SetUseSpatialCorrelation(true);
   correlatedFilter.SetMeanField("mean");
   correlatedFilter.SetVarianceField("variance");
   correlatedFilter.SetRhoXField("rhoX");
@@ -71,12 +74,23 @@ void TestContourUncertainGaussianCorrelated()
   correlatedFilter.SetMergeDuplicatePoints(true);
   viskores::cont::DataSet correlatedOutput = correlatedFilter.Execute(input);
 
-  viskores::filter::uncertainty::ContourUncertainGaussianIndependent independentFilter;
+  // Reuse the same analytical filter to verify switching back to independent mode.
+  auto& independentFilter = correlatedFilter;
+  independentFilter.SetUseSpatialCorrelation(false);
   independentFilter.SetMeanField("mean");
   independentFilter.SetVarianceField("variance");
   independentFilter.SetIsoValue(isovalue);
   independentFilter.SetMergeDuplicatePoints(true);
   viskores::cont::DataSet independentOutput = independentFilter.Execute(input);
+
+  VISKORES_TEST_ASSERT(!correlatedOutput.HasPointField("rhoX") &&
+                         !correlatedOutput.HasPointField("rhoY") &&
+                         !correlatedOutput.HasPointField("rhoZ"),
+                       "Correlated mode must omit edge covariance fields from its output.");
+  VISKORES_TEST_ASSERT(independentOutput.HasPointField("rhoX") &&
+                         independentOutput.HasPointField("rhoY") &&
+                         independentOutput.HasPointField("rhoZ"),
+                       "Independent mode must interpolate selected point fields.");
 
   VISKORES_TEST_ASSERT(correlatedOutput.HasPointField(correlatedFilter.GetCrossingVarianceName()),
                        "Crossing variance output field is missing.");
@@ -141,14 +155,17 @@ void TestContourUncertainGaussianCorrelated()
 
 void TestClosedFormVsMonteCarlo()
 {
-  using Filter = viskores::filter::uncertainty::ContourUncertainGaussianCorrelated;
+  using Dispatcher = viskores::filter::uncertainty::ContourUncertainGaussianCorrelated;
+  using ClosedForm = viskores::filter::uncertainty::ContourMAGICAnalytical;
+  using MonteCarlo = viskores::filter::uncertainty::ContourMAGICMonteCarlo;
 
   // Use non-zero rho (0.3) so that the correlated code path is exercised beyond
   // the trivial rho=0 case above.
   viskores::cont::DataSet input = MakeGaussianCorrelatedTestDataSet<viskores::FloatDefault>(0.3f);
   const viskores::FloatDefault isovalue = 50.0;
 
-  Filter closedFormFilter;
+  ClosedForm closedFormFilter;
+  closedFormFilter.SetUseSpatialCorrelation(true);
   closedFormFilter.SetMeanField("mean");
   closedFormFilter.SetVarianceField("variance");
   closedFormFilter.SetRhoXField("rhoX");
@@ -156,7 +173,6 @@ void TestClosedFormVsMonteCarlo()
   closedFormFilter.SetRhoZField("rhoZ");
   closedFormFilter.SetIsoValue(isovalue);
   closedFormFilter.SetMergeDuplicatePoints(true);
-  closedFormFilter.SetApproach(Filter::ApproachEnum::ClosedForm);
   viskores::cont::DataSet closedFormOutput = closedFormFilter.Execute(input);
 
   VISKORES_TEST_ASSERT(closedFormOutput.HasPointField(closedFormFilter.GetCrossingVarianceName()),
@@ -180,7 +196,8 @@ void TestClosedFormVsMonteCarlo()
   VISKORES_TEST_ASSERT(numOutputPoints > 0,
                        "Filter produced an empty isosurface; check the isovalue range.");
 
-  Filter monteCarloFilter;
+  MonteCarlo monteCarloFilter;
+  monteCarloFilter.SetUseSpatialCorrelation(true);
   monteCarloFilter.SetMeanField("mean");
   monteCarloFilter.SetVarianceField("variance");
   monteCarloFilter.SetRhoXField("rhoX");
@@ -188,7 +205,6 @@ void TestClosedFormVsMonteCarlo()
   monteCarloFilter.SetRhoZField("rhoZ");
   monteCarloFilter.SetIsoValue(isovalue);
   monteCarloFilter.SetMergeDuplicatePoints(true);
-  monteCarloFilter.SetApproach(Filter::ApproachEnum::MonteCarlo);
   monteCarloFilter.SetNumberOfSamples(1000);
   viskores::cont::DataSet monteCarloOutput = monteCarloFilter.Execute(input);
 
@@ -207,8 +223,8 @@ void TestClosedFormVsMonteCarlo()
   VISKORES_TEST_ASSERT(monteCarloVarianceArray.GetNumberOfValues() == numOutputPoints,
                        "Monte Carlo and closed-form outputs have different point counts.");
 
-  // Tolerance reflects MC's standard error at NumberOfSamples = 5000.
-  // 1/sqrt(5000) ~ 0.014 for the mean; allow generous slack for the variance.
+  // Tolerance reflects MC's standard error at NumberOfSamples = 1000.
+  // 1/sqrt(1000) ~ 0.032 for the mean; allow generous slack for the variance.
   const viskores::Float64 expectedCrossingTolerance = 0.05;
   const viskores::FloatDefault varianceTolerance = 0.05f;
 
@@ -243,6 +259,30 @@ void TestClosedFormVsMonteCarlo()
                          " CF=",
                          closedFormVariance);
   }
+
+  // Verify that the compatibility filter dispatches both approaches and
+  // forwards covariance and output-field configuration.
+  Dispatcher dispatcher;
+  dispatcher.SetMeanField("mean");
+  dispatcher.SetVarianceField("variance");
+  dispatcher.SetRhoXField("rhoX");
+  dispatcher.SetRhoYField("rhoY");
+  dispatcher.SetRhoZField("rhoZ");
+  dispatcher.SetIsoValue(isovalue);
+  dispatcher.SetMergeDuplicatePoints(true);
+  dispatcher.SetCrossingVarianceName("dispatcher_variance");
+  dispatcher.SetExpectedCrossingName("dispatcher_crossing");
+
+  dispatcher.SetApproach(Dispatcher::ApproachEnum::ClosedForm);
+  viskores::cont::DataSet dispatchedClosedForm = dispatcher.Execute(input);
+  VISKORES_TEST_ASSERT(dispatchedClosedForm.HasPointField("dispatcher_variance"));
+  VISKORES_TEST_ASSERT(dispatchedClosedForm.HasPointField("dispatcher_crossing"));
+
+  dispatcher.SetApproach(Dispatcher::ApproachEnum::MonteCarlo);
+  dispatcher.SetNumberOfSamples(1000);
+  viskores::cont::DataSet dispatchedMonteCarlo = dispatcher.Execute(input);
+  VISKORES_TEST_ASSERT(dispatchedMonteCarlo.HasPointField("dispatcher_variance"));
+  VISKORES_TEST_ASSERT(dispatchedMonteCarlo.HasPointField("dispatcher_crossing"));
 }
 
 void RunAllTests()
