@@ -9,6 +9,9 @@
 
 #include <viskores/rendering/ScalarRenderer.h>
 
+#include <viskores/BinaryOperators.h>
+#include <viskores/cont/Algorithm.h>
+#include <viskores/cont/ArrayGetValues.h>
 #include <viskores/cont/Timer.h>
 #include <viskores/cont/TryExecute.h>
 
@@ -119,7 +122,8 @@ ScalarRenderer::Result ScalarRenderer::Render(const viskores::rendering::Camera&
   //  also has wrong number of channels, thus allocates memory that is wasted.
   viskores::rendering::raytracing::Ray<viskores::Float32> rays;
   cam.CreateRays(rays, this->Internals->ShapeBounds);
-  rays.Buffers.at(0).InitConst(0.f);
+  // Remove the unused buffer: the result holds every buffer of the rendered rays.
+  rays.Buffers.clear();
 
   return this->RenderRays(rays, &cam);
 }
@@ -127,7 +131,41 @@ ScalarRenderer::Result ScalarRenderer::Render(const viskores::rendering::Camera&
 ScalarRenderer::Result ScalarRenderer::Render(
   viskores::rendering::raytracing::Ray<viskores::Float32>& rays)
 {
-  return this->RenderRays(rays, nullptr);
+  // The rays write their values to the pixels of the image of this renderer: reject pixel
+  // indices outside of it, instead of writing past its end.
+  if (rays.PixelIdx.GetNumberOfValues() != rays.NumRays)
+  {
+    throw viskores::cont::ErrorBadValue("ScalarRenderer: the rays need one pixel index per ray");
+  }
+  if (rays.NumRays > 0)
+  {
+    const viskores::Id numPixels = static_cast<viskores::Id>(this->Internals->Width) *
+      static_cast<viskores::Id>(this->Internals->Height);
+    const viskores::Vec<viskores::Id, 2> pixelRange = viskores::cont::Algorithm::Reduce(
+      rays.PixelIdx,
+      viskores::Vec<viskores::Id, 2>(viskores::cont::ArrayGetValue(0, rays.PixelIdx)),
+      viskores::MinAndMax<viskores::Id>());
+    if (pixelRange[0] < 0 || pixelRange[1] >= numPixels)
+    {
+      throw viskores::cont::ErrorBadValue(
+        "ScalarRenderer: the pixel indices of the rays must be in the image of the width and "
+        "height of the renderer");
+    }
+  }
+
+  // Render a copy of the rays, so that the caller can render the same rays again. The copy
+  // shares its arrays with the rays of the caller, e.g., the hits and the distances, except:
+  // - The buffers: the render adds one for each field, and the result holds all of them.
+  // - The maximum distances: the render shortens them to the hits, so that rendering the
+  //   same rays again would miss everything.
+  // The render needs the intersection data. Enable it before the copy, to share it as well.
+  rays.EnableIntersectionData();
+  viskores::rendering::raytracing::Ray<viskores::Float32> renderedRays = rays;
+  renderedRays.Buffers.clear();
+  renderedRays.MaxDistance = viskores::cont::ArrayHandle<viskores::Float32>();
+  viskores::cont::Algorithm::Copy(rays.MaxDistance, renderedRays.MaxDistance);
+
+  return this->RenderRays(renderedRays, nullptr);
 }
 
 ScalarRenderer::Result ScalarRenderer::RenderRays(
@@ -182,14 +220,11 @@ ScalarRenderer::Result ScalarRenderer::RenderRays(
 
   for (size_t i = 0; i < numBuffers; ++i)
   {
-    const std::string name = rays.Buffers[i].GetName();
-    if (name == "default")
-      continue;
     raytracing::ChannelBuffer<viskores::Float32> buffer = rays.Buffers[i];
     raytracing::ChannelBuffer<viskores::Float32> expanded =
       buffer.ExpandBuffer(rays.PixelIdx, expandSize, Internals->DefaultValue);
     res.push_back(expanded.Buffer);
-    names.push_back(name);
+    names.push_back(buffer.GetName());
   }
 
   raytracing::ChannelBuffer<viskores::Float32> depthChannel(1, rays.NumRays);
