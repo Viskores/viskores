@@ -74,7 +74,9 @@ public:
     viskores::Float32 depth = viskores::NegativeInfinity32();
     viskores::Float32 distanceToCamera = viskores::Infinity32();
 
-    const bool hasProjectedDepth = (inDepth >= Precision{ 0 });
+    // The distance of a ray that hits nothing is its maximum distance, which can be infinite.
+    // Such a ray must not change the depth of the canvas.
+    const bool hasProjectedDepth = (inDepth >= Precision{ 0 }) && viskores::IsFinite(inDepth);
     if (hasProjectedDepth)
     {
       viskores::Vec<Precision, 3> intersection = origin + inDepth * dir;

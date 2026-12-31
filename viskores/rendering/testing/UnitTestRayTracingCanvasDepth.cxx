@@ -8,11 +8,19 @@
 
 #include <viskores/Matrix.h>
 #include <viskores/cont/ArrayHandle.h>
+#include <viskores/cont/ColorTable.h>
+#include <viskores/cont/DataSetBuilderUniform.h>
 #include <viskores/cont/testing/Testing.h>
+#include <viskores/rendering/Camera.h>
 #include <viskores/rendering/CanvasRayTracer.h>
+#include <viskores/rendering/MapperPoint.h>
+#include <viskores/rendering/MapperRayTracer.h>
+#include <viskores/rendering/MapperWireframer.h>
 #include <viskores/rendering/raytracing/Camera.h>
 #include <viskores/rendering/raytracing/Ray.h>
 #include <viskores/rendering/raytracing/RayOperations.h>
+
+#include <vector>
 
 namespace
 {
@@ -106,6 +114,10 @@ void Test2D(viskores::Float32 size)
   {
     camera.SetClippingRange(0.01f * farPlane, farPlane);
     CheckRaysDoNotEnd(camera, canvas.GetDepthBuffer());
+
+    // wireframes set the depth of empty pixels to exactly 1
+    depths.AllocateAndFill(WIDTH * HEIGHT, 1.0f);
+    CheckRaysDoNotEnd(camera, depths);
   }
 }
 
@@ -124,8 +136,117 @@ void Test3D()
   CheckRaysEndAtPlane(camera, { 1.0f, 2.0f, 0.0f });
 }
 
+// Number of pixels in which one color channel is the only one that is set.
+viskores::Id CountPixels(const viskores::rendering::Canvas& canvas, viskores::IdComponent channel)
+{
+  const auto colors = canvas.GetColorBuffer().ReadPortal();
+  viskores::Id count = 0;
+  for (viskores::Id pixel = 0; pixel < colors.GetNumberOfValues(); ++pixel)
+  {
+    const viskores::Vec4f_32 color = colors.Get(pixel);
+    if (color[channel] > 0.5f && color[(channel + 1) % 3] < 0.4f && color[(channel + 2) % 3] < 0.4f)
+    {
+      ++count;
+    }
+  }
+  return count;
+}
+
+// Draw several plots on the same canvas in 2D.
+void TestLayers2D(viskores::Float32 size)
+{
+  constexpr viskores::IdComponent NUM_POINTS = 5;
+  const auto makeGrid = [&](viskores::Float32 origin, viskores::Float32 length)
+  {
+    viskores::cont::DataSet grid = viskores::cont::DataSetBuilderUniform::Create(
+      viskores::Id2(NUM_POINTS),
+      viskores::Vec2f(origin * size),
+      viskores::Vec2f(length * size / (NUM_POINTS - 1)));
+    grid.AddPointField("field", std::vector<viskores::Float32>(NUM_POINTS * NUM_POINTS, 0.5f));
+    return grid;
+  };
+  const viskores::cont::DataSet surface = makeGrid(0.0f, 1.0f);
+
+  viskores::rendering::Camera camera(viskores::rendering::Camera::Mode::TwoD);
+  camera.ResetToBounds(surface.GetCoordinateSystem().GetBounds());
+
+  const auto draw = [&](viskores::rendering::Mapper& mapper,
+                        viskores::rendering::CanvasRayTracer& canvas,
+                        const viskores::cont::DataSet& dataSet,
+                        viskores::IdComponent channel)
+  {
+    viskores::Vec3f_32 color(0.0f);
+    color[channel] = 1.0f;
+    viskores::cont::ColorTable colorTable(viskores::ColorSpace::RGB);
+    colorTable.AddPoint(0.0, color);
+    colorTable.AddPoint(1.0, color);
+    mapper.SetCanvas(&canvas);
+    mapper.SetActiveColorTable(colorTable);
+    mapper.RenderCells(dataSet.GetCellSet(),
+                       dataSet.GetCoordinateSystem(),
+                       dataSet.GetField("field"),
+                       colorTable,
+                       camera,
+                       viskores::Range(0.0, 1.0));
+  };
+
+  constexpr viskores::Id CANVAS_SIZE = 200;
+  viskores::rendering::MapperPoint points;
+  points.UseNodes();
+  points.SetRadius(0.02f * size);
+  points.SetCompositeBackground(false);
+  viskores::rendering::MapperRayTracer rayTracer;
+  rayTracer.SetCompositeBackground(false);
+
+  // Two sets of points that do not overlap, then a surface: all points must stay visible.
+  {
+    viskores::rendering::CanvasRayTracer canvas(CANVAS_SIZE, CANVAS_SIZE);
+    canvas.SetBackgroundColor(viskores::rendering::Color(0.0f, 0.0f, 0.0f, 0.0f));
+    canvas.Clear();
+    const viskores::Float32 clearDepth = canvas.GetDepthBuffer().ReadPortal().Get(0);
+
+    draw(points, canvas, makeGrid(0.05f, 0.8f), 0);
+    const viskores::Id numFirst = CountPixels(canvas, 0);
+    VISKORES_TEST_ASSERT(numFirst > 0, "Expected visible points");
+    const auto colors = canvas.GetColorBuffer().ReadPortal();
+    const auto depths = canvas.GetDepthBuffer().ReadPortal();
+    for (viskores::Id pixel = 0; pixel < depths.GetNumberOfValues(); ++pixel)
+    {
+      VISKORES_TEST_ASSERT(colors.Get(pixel)[3] > 0.0f || depths.Get(pixel) == clearDepth,
+                           "Rays without a hit must not change the depth");
+    }
+
+    draw(points, canvas, makeGrid(0.15f, 0.8f), 1);
+    const viskores::Id numSecond = CountPixels(canvas, 1);
+    VISKORES_TEST_ASSERT(numSecond > 0, "Expected visible points");
+
+    draw(rayTracer, canvas, surface, 2);
+    VISKORES_TEST_ASSERT(CountPixels(canvas, 0) == numFirst, "The surface hides the first points");
+    VISKORES_TEST_ASSERT(CountPixels(canvas, 1) == numSecond,
+                         "The surface hides the second points");
+  }
+
+  // A wireframe must not hide a surface in the pixels between its lines.
+  {
+    viskores::rendering::CanvasRayTracer canvas(CANVAS_SIZE, CANVAS_SIZE);
+    canvas.SetBackgroundColor(viskores::rendering::Color(0.0f, 0.0f, 0.0f, 0.0f));
+    canvas.Clear();
+    viskores::rendering::MapperWireframer wireframer;
+    wireframer.SetShowInternalZones(true);
+    wireframer.SetCompositeBackground(false);
+    draw(wireframer, canvas, surface, 0);
+    draw(rayTracer, canvas, surface, 2);
+    VISKORES_TEST_ASSERT(CountPixels(canvas, 2) > CANVAS_SIZE * CANVAS_SIZE * 9 / 10,
+                         "The surface is missing");
+  }
+}
+
 void RunTests()
 {
+  for (viskores::Float32 size : { 0.1f, 0.15f, 1.0f, 10.0f })
+  {
+    TestLayers2D(size);
+  }
   for (viskores::Float32 size : { 0.1f, 3.0f, 10000.0f })
   {
     Test2D(size);

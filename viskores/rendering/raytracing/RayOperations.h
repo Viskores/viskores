@@ -79,9 +79,10 @@ public:
                                 const Vec<Precision, 3>& direction,
                                 const DepthPortalType& depths) const
   {
-    // A cleared canvas has a depth larger than 1. In 2D, the clipping planes do not follow the
-    // data, so this depth can be in front of the data and must not end the ray.
-    if (this->IsOrthogonalProjection && depths.Get(pixelId) > 1.f)
+    // An empty canvas has a depth of 1 (after rendering a wireframe) or slightly more (after
+    // clearing it). In 2D, the clipping planes do not follow the data, so this depth can be in
+    // front of the data and must not end the ray.
+    if (this->IsOrthogonalProjection && depths.Get(pixelId) >= 1.f)
     {
       maxDistance = viskores::Infinity<Precision>();
       return;
