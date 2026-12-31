@@ -351,6 +351,9 @@ bool read3DHDF5File(const int& mpi_rank,
   blocksPerDim = viskores::Id3(blocksPerDim[1], blocksPerDim[0], blocksPerDim[2]);
 
   // Swap first and second dimension here as well for consistency
+  const viskores::Id3 v_origin_ids{ static_cast<viskores::Id>(offset[1]),
+                                    static_cast<viskores::Id>(offset[0]),
+                                    static_cast<viskores::Id>(offset[2]) };
   const viskores::Vec<ValueType, 3> v_origin{ static_cast<ValueType>(offset[1]),
                                               static_cast<ValueType>(offset[0]),
                                               static_cast<ValueType>(offset[2]) };
@@ -362,7 +365,7 @@ bool read3DHDF5File(const int& mpi_rank,
   viskores::cont::CellSetStructured<3> cs;
   cs.SetPointDimensions(v_dims);
   cs.SetGlobalPointDimensions(globalSize);
-  cs.SetGlobalPointIndexStart(viskores::Id3{ v_origin[0], v_origin[1], v_origin[2] });
+  cs.SetGlobalPointIndexStart(v_origin_ids);
   ds.SetCellSet(cs);
 
   ds.AddPointField("values", values);
