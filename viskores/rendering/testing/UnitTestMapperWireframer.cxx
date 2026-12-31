@@ -152,6 +152,67 @@ void TestLinesAtPixelBorders2D()
   }
 }
 
+// The positions of the lines have larger floating point errors if the domain is small compared to
+// its distance from the origin. The left and bottom edge still have to be visible.
+// The rounding errors are large if the domain is small compared to its distance from the origin. They
+// must not move the lines to another pixel, or away from the canvas.
+void TestLinesFarFromOrigin2D()
+{
+  struct TestCase
+  {
+    viskores::Float32 Origin;
+    viskores::Float32 Length;
+    viskores::Id Size;
+  };
+  constexpr viskores::Id NUM_CELLS = 4;
+
+  for (const TestCase& test : { TestCase{ 1000.3f, 3.7f, 512 },
+                                { 100.7f, 0.1f, 512 },
+                                { -37.3f, 0.7f, 4096 },
+                                { 1003.7f, 0.93f, 512 },
+                                { -5021.3f, 11.3f, 1024 } })
+  {
+    viskores::cont::DataSet dataSet =
+      viskores::cont::DataSetBuilderUniform::Create(viskores::Id2(NUM_CELLS + 1),
+                                                    viskores::Vec2f(test.Origin),
+                                                    viskores::Vec2f(test.Length / NUM_CELLS));
+    dataSet.AddPointField("pointvar",
+                          std::vector<viskores::Float32>((NUM_CELLS + 1) * (NUM_CELLS + 1), 0.5f));
+
+    viskores::rendering::Camera camera(viskores::rendering::Camera::Mode::TwoD);
+    camera.ResetToBounds(dataSet.GetCoordinateSystem().GetBounds());
+    const std::vector<bool> isLine = DrawLines(dataSet, camera, test.Size);
+    auto isLineAt = [&](viskores::Id x, viskores::Id y)
+    { return isLine[static_cast<std::size_t>(y * test.Size + x)]; };
+
+    for (viskores::Id i = 0; i < test.Size; ++i)
+    {
+      VISKORES_TEST_ASSERT(isLineAt(0, i), "Missing left edge for a domain at ", test.Origin);
+      VISKORES_TEST_ASSERT(isLineAt(i, 0), "Missing bottom edge for a domain at ", test.Origin);
+    }
+
+    // Look at the lines inside of the domain halfway between two lines of the other direction
+    const viskores::Id cellSize = test.Size / NUM_CELLS;
+    const viskores::Id middle = cellSize / 2;
+    for (viskores::Id line = cellSize; line < test.Size; line += cellSize)
+    {
+      for (viskores::Id i = line - 2; i <= line + 2; ++i)
+      {
+        VISKORES_TEST_ASSERT(isLineAt(i, middle) == (i == line),
+                             "Wrong vertical line at pixel ",
+                             i,
+                             " for a domain at ",
+                             test.Origin);
+        VISKORES_TEST_ASSERT(isLineAt(middle, i) == (i == line),
+                             "Wrong horizontal line at pixel ",
+                             i,
+                             " for a domain at ",
+                             test.Origin);
+      }
+    }
+  }
+}
+
 // A vertical line through the point a 3D camera looks at is at the border between two pixels. It
 // has to be in the same column for all camera positions.
 void TestLineAtPixelBorder3D()
@@ -213,6 +274,7 @@ void TestLineAtPixelBorder3D()
 void RenderTests()
 {
   TestLinesAtPixelBorders2D();
+  TestLinesFarFromOrigin2D();
   TestLineAtPixelBorder3D();
 
   viskores::cont::testing::MakeTestDataSet maker;

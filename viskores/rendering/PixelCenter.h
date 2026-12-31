@@ -8,7 +8,11 @@
 #ifndef viskores_rendering_PixelCenter_h
 #define viskores_rendering_PixelCenter_h
 
+#include <viskores/Math.h>
+#include <viskores/Matrix.h>
 #include <viskores/Types.h>
+
+#include <limits>
 
 namespace viskores
 {
@@ -17,15 +21,65 @@ namespace rendering
 namespace internal
 {
 
-/// Distance from the lower left corner of a pixel to the position that belongs to its index.
+/// Convert a position on the canvas to pixel coordinates, in one dimension.
 ///
 /// Rays pass through the centers of the pixels, so pixel `i` covers the positions from `i` to
-/// `i + 1` on the canvas. Subtract this offset from a position before rounding it to get `i`.
+/// `i + 1` on the canvas, and the center of the pixel has the pixel coordinate `i`. Round the
+/// result to get the index of the pixel.
 ///
-/// The offset is slightly smaller than half a pixel. Positions at the border between two pixels
-/// are common, e.g., at the edge of the canvas and at the center of a symmetric view. With
-/// exactly 0.5, floating point errors would decide which pixel they belong to.
-constexpr viskores::Float32 PIXEL_CENTER_OFFSET = 0.5f - 0.01f;
+/// Positions at the border between two pixels are common, e.g., at the edge of the canvas and at
+/// the center of a symmetric view. So that floating point errors do not decide which pixel they
+/// belong to,
+/// - the offset is smaller than half a pixel, by at least the `error` of the position, and
+/// - positions up to half a pixel in front of the first pixel belong to the first pixel.
+VISKORES_EXEC_CONT inline viskores::Float32 CanvasToPixel(viskores::Float32 position,
+                                                          viskores::Float32 error = 0.0f,
+                                                          viskores::Float32 firstPixel = 0.0f)
+{
+  if (position < firstPixel && position > firstPixel - 0.5f)
+  {
+    return firstPixel;
+  }
+  return position - (0.5f - viskores::Min(viskores::Max(error, 0.01f), 0.5f));
+}
+
+/// Transform a point to pixel coordinates (x and y, see `CanvasToPixel()`) and depth (-1 to 1).
+///
+/// `size` is the size of the viewport in pixels, and `firstPixel` is its lower left pixel.
+VISKORES_EXEC_CONT inline viskores::Vec3f_32 WorldToPixel(
+  const viskores::Matrix<viskores::Float32, 4, 4>& worldToProjection,
+  const viskores::Vec3f_32& point,
+  const viskores::Vec2f_32& size,
+  const viskores::Vec2f_32& firstPixel = viskores::Vec2f_32(0.0f))
+{
+  const viskores::Vec4f_32 world(point[0], point[1], point[2], 1.0f);
+  const viskores::Vec4f_32 projected = viskores::MatrixMultiply(worldToProjection, world);
+
+  // `viskores::Epsilon32()` is a tolerance that is much larger than the rounding errors
+  constexpr viskores::Float32 epsilon = std::numeric_limits<viskores::Float32>::epsilon();
+
+  viskores::Vec3f_32 pixel;
+  for (viskores::IdComponent i = 0; i < 3; ++i)
+  {
+    pixel[i] = projected[i] / projected[3];
+  }
+  for (viskores::IdComponent i = 0; i < 2; ++i)
+  {
+    // The terms of the matrix product cancel each other. If the view is small compared to its
+    // distance from the origin, the terms, and with them their rounding errors, are large compared
+    // to a pixel. The largest errors seen are `epsilon * terms`: use twice as much.
+    viskores::Float32 terms = 0.0f;
+    for (viskores::IdComponent j = 0; j < 4; ++j)
+    {
+      terms += viskores::Abs(worldToProjection(i, j) * world[j]);
+    }
+    const viskores::Float32 scale = 0.5f * size[i];
+    const viskores::Float32 error = 2.0f * epsilon * terms / viskores::Abs(projected[3]) * scale;
+    pixel[i] =
+      CanvasToPixel((pixel[i] * 0.5f + 0.5f) * size[i] + firstPixel[i], error, firstPixel[i]);
+  }
+  return pixel;
+}
 
 }
 }

@@ -330,18 +330,13 @@ private:
   VISKORES_EXEC
   void TransformWorldToViewport(viskores::Vec3f_32& point) const
   {
-    viskores::Vec4f_32 temp(point[0], point[1], point[2], 1.0f);
-    temp = viskores::MatrixMultiply(WorldToProjection, temp);
-    for (viskores::IdComponent i = 0; i < 3; ++i)
-    {
-      point[i] = temp[i] / temp[3];
-    }
     // Scale to canvas width and height. Integer positions are the centers of the pixels, where
     // the rays of a surface render pass, too.
-    point[0] = (point[0] * 0.5f + 0.5f) * viskores::Float32(SubsetWidth) +
-      viskores::Float32(XOffset) - internal::PIXEL_CENTER_OFFSET;
-    point[1] = (point[1] * 0.5f + 0.5f) * viskores::Float32(SubsetHeight) +
-      viskores::Float32(YOffset) - internal::PIXEL_CENTER_OFFSET;
+    point = internal::WorldToPixel(
+      WorldToProjection,
+      point,
+      viskores::Vec2f_32(viskores::Float32(SubsetWidth), viskores::Float32(SubsetHeight)),
+      viskores::Vec2f_32(viskores::Float32(XOffset), viskores::Float32(YOffset)));
     // Convert from -1/+1 to 0/+1 range
     point[2] = point[2] * 0.5f + 0.5f;
     // Offset the point to a bit towards the camera. This is to ensure that the front faces of
