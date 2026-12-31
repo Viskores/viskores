@@ -232,12 +232,46 @@ void ScalarRendererLightPositionWithoutCameraTests()
                        "A light position should not need a camera");
 }
 
+void ScalarRendererRenderAgainTests()
+{
+  // Rendering again with the same renderer gives the same fields, each field once.
+  viskores::cont::DataSet dataSet = MakeTriangleDataSet();
+
+  viskores::rendering::Camera camera;
+  camera.SetPosition(viskores::Vec3f_32(0.f, 0.f, 3.f));
+  camera.SetLookAt(viskores::Vec3f_32(0.f, 0.f, 0.f));
+  camera.SetViewUp(viskores::Vec3f_32(0.f, 1.f, 0.f));
+  camera.SetClippingRange(0.1f, 10.f);
+
+  viskores::rendering::ScalarRenderer renderer;
+  renderer.SetInput(dataSet);
+  renderer.SetWidth(2);
+  renderer.SetHeight(2);
+  // a finite value for rays that miss, so that the images compare equal
+  renderer.SetDefaultValue(-1.f);
+
+  const viskores::rendering::ScalarRenderer::Result first = renderer.Render(camera);
+  const viskores::rendering::ScalarRenderer::Result second = renderer.Render(camera);
+
+  VISKORES_TEST_ASSERT(second.ScalarNames == first.ScalarNames,
+                       "Rendering again with the same renderer should give the same fields");
+  VISKORES_TEST_ASSERT(second.Scalars.size() == first.Scalars.size(),
+                       "Rendering again with the same renderer should give the same images");
+  for (std::size_t index = 0; index < first.Scalars.size(); ++index)
+  {
+    VISKORES_TEST_ASSERT(test_equal_ArrayHandles(second.Scalars[index], first.Scalars[index]),
+                         "Rendering again with the same renderer should give the same field ",
+                         first.ScalarNames[index]);
+  }
+}
+
 void RunTests()
 {
   RenderTests();
   ScalarRendererLightPositionTests();
   ScalarRendererRaysTests();
   ScalarRendererLightPositionWithoutCameraTests();
+  ScalarRendererRenderAgainTests();
 }
 
 } //namespace
