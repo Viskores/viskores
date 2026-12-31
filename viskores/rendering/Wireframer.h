@@ -18,6 +18,7 @@
 #include <viskores/cont/ArrayHandle.h>
 #include <viskores/cont/AtomicArray.h>
 #include <viskores/rendering/MatrixHelpers.h>
+#include <viskores/rendering/PixelCenter.h>
 #include <viskores/worklet/DispatcherMapField.h>
 #include <viskores/worklet/WorkletMapField.h>
 
@@ -337,10 +338,10 @@ private:
     }
     // Scale to canvas width and height. Integer positions are the centers of the pixels, where
     // the rays of a surface render pass, too.
-    point[0] =
-      (point[0] * 0.5f + 0.5f) * viskores::Float32(SubsetWidth) + viskores::Float32(XOffset) - 0.5f;
+    point[0] = (point[0] * 0.5f + 0.5f) * viskores::Float32(SubsetWidth) +
+      viskores::Float32(XOffset) - internal::PIXEL_CENTER_OFFSET;
     point[1] = (point[1] * 0.5f + 0.5f) * viskores::Float32(SubsetHeight) +
-      viskores::Float32(YOffset) - 0.5f;
+      viskores::Float32(YOffset) - internal::PIXEL_CENTER_OFFSET;
     // Convert from -1/+1 to 0/+1 range
     point[2] = point[2] * 0.5f + 0.5f;
     // Offset the point to a bit towards the camera. This is to ensure that the front faces of

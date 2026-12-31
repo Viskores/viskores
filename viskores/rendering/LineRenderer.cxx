@@ -12,6 +12,7 @@
 #include <viskores/Transform3D.h>
 #include <viskores/cont/TryExecute.h>
 #include <viskores/rendering/LineRendererBatcher.h>
+#include <viskores/rendering/PixelCenter.h>
 
 namespace viskores
 {
@@ -60,8 +61,10 @@ viskores::Vec3f_32 LineRenderer::TransformPoint(const viskores::Vec3f_64& point)
   {
     p[i] = static_cast<viskores::Float32>(temp[i] / temp[3]);
   }
-  p[0] = (p[0] * 0.5f + 0.5f) * static_cast<viskores::Float32>(Canvas->GetWidth());
-  p[1] = (p[1] * 0.5f + 0.5f) * static_cast<viskores::Float32>(Canvas->GetHeight());
+  p[0] = (p[0] * 0.5f + 0.5f) * static_cast<viskores::Float32>(Canvas->GetWidth()) -
+    internal::PIXEL_CENTER_OFFSET;
+  p[1] = (p[1] * 0.5f + 0.5f) * static_cast<viskores::Float32>(Canvas->GetHeight()) -
+    internal::PIXEL_CENTER_OFFSET;
   p[2] = (p[2] * 0.5f + 0.5f) - 0.001f;
   return p;
 }

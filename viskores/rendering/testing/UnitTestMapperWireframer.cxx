@@ -87,8 +87,133 @@ viskores::cont::DataSet Make2DExplicitDataSet()
   return dataSet;
 }
 
+// Draw the wireframe on an empty canvas, and return for each pixel whether it is part of a line.
+std::vector<bool> DrawLines(const viskores::cont::DataSet& dataSet,
+                            const viskores::rendering::Camera& camera,
+                            viskores::Id size)
+{
+  viskores::rendering::CanvasRayTracer canvas(size, size);
+  canvas.SetBackgroundColor(viskores::rendering::Color(0.0f, 0.0f, 0.0f, 0.0f));
+  canvas.Clear();
+
+  const viskores::cont::ColorTable colorTable("inferno");
+  viskores::rendering::MapperWireframer mapper;
+  mapper.SetCanvas(&canvas);
+  mapper.SetActiveColorTable(colorTable);
+  mapper.SetCompositeBackground(false);
+  mapper.RenderCells(dataSet.GetCellSet(),
+                     dataSet.GetCoordinateSystem(),
+                     dataSet.GetField("pointvar"),
+                     colorTable,
+                     camera,
+                     viskores::Range(0.0, 1.0));
+
+  const auto colors = canvas.GetColorBuffer().ReadPortal();
+  std::vector<bool> isLine(static_cast<std::size_t>(size * size));
+  for (viskores::Id pixel = 0; pixel < size * size; ++pixel)
+  {
+    isLine[static_cast<std::size_t>(pixel)] = colors.Get(pixel)[3] > 0.0f;
+  }
+  return isLine;
+}
+
+// The lines of a 2D grid that fills the canvas are at the borders between pixels. All lines but
+// the ones at the right and top edge, which are not part of the canvas, have to be visible.
+void TestLinesAtPixelBorders2D()
+{
+  constexpr viskores::Id SIZE = 128;
+  constexpr viskores::Id NUM_CELLS = 4;
+
+  for (viskores::Float32 length : { 0.1f, 1.0f, 3.7f, 10.0f, 1000.0f })
+  {
+    viskores::cont::DataSet dataSet = viskores::cont::DataSetBuilderUniform::Create(
+      viskores::Id2(NUM_CELLS + 1), viskores::Vec2f(0.0f), viskores::Vec2f(length / NUM_CELLS));
+    dataSet.AddPointField("pointvar",
+                          std::vector<viskores::Float32>((NUM_CELLS + 1) * (NUM_CELLS + 1), 0.5f));
+
+    viskores::rendering::Camera camera(viskores::rendering::Camera::Mode::TwoD);
+    camera.ResetToBounds(dataSet.GetCoordinateSystem().GetBounds());
+    const std::vector<bool> isLine = DrawLines(dataSet, camera, SIZE);
+
+    for (viskores::Id y = 0; y < SIZE; ++y)
+    {
+      for (viskores::Id x = 0; x < SIZE; ++x)
+      {
+        const bool expected = x % (SIZE / NUM_CELLS) == 0 || y % (SIZE / NUM_CELLS) == 0;
+        VISKORES_TEST_ASSERT(isLine[static_cast<std::size_t>(y * SIZE + x)] == expected,
+                             "Wrong line at pixel (",
+                             x,
+                             ", ",
+                             y,
+                             ") for a domain of size ",
+                             length);
+      }
+    }
+  }
+}
+
+// A vertical line through the point a 3D camera looks at is at the border between two pixels. It
+// has to be in the same column for all camera positions.
+void TestLineAtPixelBorder3D()
+{
+  constexpr viskores::Id SIZE = 128;
+  const viskores::Vec3f_32 center(0.3f, 0.7f, 0.4f);
+
+  // a triangle without area is drawn as a line
+  const std::vector<viskores::Vec3f_32> points{ center - viskores::Vec3f_32(0.0f, 0.0f, 1.0f),
+                                                center + viskores::Vec3f_32(0.0f, 0.0f, 1.0f),
+                                                center + viskores::Vec3f_32(0.0f, 0.0f, 1.0f) };
+  viskores::cont::DataSet dataSet = viskores::cont::DataSetBuilderExplicit::Create(
+    points,
+    std::vector<viskores::UInt8>{ viskores::CELL_SHAPE_TRIANGLE },
+    std::vector<viskores::IdComponent>{ 3 },
+    std::vector<viskores::Id>{ 0, 1, 2 });
+  dataSet.AddPointField("pointvar", std::vector<viskores::Float32>(3, 0.5f));
+
+  for (viskores::Id azimuth = 0; azimuth < 360; azimuth += 5)
+  {
+    for (viskores::Id elevation = -60; elevation <= 60; elevation += 15)
+    {
+      const viskores::Float32 a =
+        static_cast<viskores::Float32>(azimuth) * viskores::Pi_180<viskores::Float32>();
+      const viskores::Float32 e =
+        static_cast<viskores::Float32>(elevation) * viskores::Pi_180<viskores::Float32>();
+      viskores::rendering::Camera camera(viskores::rendering::Camera::Mode::ThreeD);
+      camera.SetLookAt(center);
+      camera.SetPosition(center +
+                         5.0f *
+                           viskores::Vec3f_32(viskores::Cos(e) * viskores::Cos(a),
+                                              viskores::Cos(e) * viskores::Sin(a),
+                                              viskores::Sin(e)));
+      camera.SetViewUp(viskores::Vec3f_32(0.0f, 0.0f, 1.0f));
+      camera.SetFieldOfView(40.0f);
+      camera.SetClippingRange(0.5f, 50.0f);
+      const std::vector<bool> isLine = DrawLines(dataSet, camera, SIZE);
+
+      viskores::Id numLinePixels = 0;
+      for (viskores::Id pixel = 0; pixel < SIZE * SIZE; ++pixel)
+      {
+        if (isLine[static_cast<std::size_t>(pixel)])
+        {
+          ++numLinePixels;
+          VISKORES_TEST_ASSERT(pixel % SIZE == SIZE / 2,
+                               "Wrong column ",
+                               pixel % SIZE,
+                               " for azimuth ",
+                               azimuth,
+                               " and elevation ",
+                               elevation);
+        }
+      }
+      VISKORES_TEST_ASSERT(numLinePixels > 0, "Expected a visible line");
+    }
+  }
+}
+
 void RenderTests()
 {
+  TestLinesAtPixelBorders2D();
+  TestLineAtPixelBorder3D();
 
   viskores::cont::testing::MakeTestDataSet maker;
 
