@@ -335,8 +335,10 @@ private:
     const viskores::Vec2f_32 size{ SubsetWidth, SubsetHeight };
     const viskores::Vec2f_32 firstPixel{ static_cast<viskores::Float32>(XOffset),
                                          static_cast<viskores::Float32>(YOffset) };
+    const viskores::Vec2f_32 canvasSize{ static_cast<viskores::Float32>(Width),
+                                         static_cast<viskores::Float32>(Height) };
     point = internal::KeepOnCanvas(
-      internal::WorldToPixel(WorldToProjection, point, size, firstPixel), firstPixel);
+      internal::WorldToPixel(WorldToProjection, point, size, firstPixel), canvasSize, firstPixel);
     // Convert from -1/+1 to 0/+1 range
     point[2] = point[2] * 0.5f + 0.5f;
     // Offset the point to a bit towards the camera. This is to ensure that the front faces of
@@ -537,15 +539,14 @@ private:
     {
       viskores::Float32 vl, vr, vb, vt;
       Camera.GetRealViewport(width, height, vl, vr, vb, vt);
-      viskores::Float32 _x = static_cast<viskores::Float32>(width) * (1.f + vl) / 2.f;
-      viskores::Float32 _y = static_cast<viskores::Float32>(height) * (1.f + vb) / 2.f;
 
-      // As for the rays of a surface render, the viewport starts at a whole pixel, but its size is
-      // not rounded
-      subsetWidth = static_cast<viskores::Float32>(width) * (vr - vl) / 2.f;
-      subsetHeight = static_cast<viskores::Float32>(height) * (vt - vb) / 2.f;
-      yOffset = static_cast<viskores::Id>(_y);
-      xOffset = static_cast<viskores::Id>(_x);
+      // Use the same pixels as the rays of a surface render
+      const internal::ViewportPixels x = internal::GetViewportPixels(width, vl, vr);
+      const internal::ViewportPixels y = internal::GetViewportPixels(height, vb, vt);
+      xOffset = x.First;
+      yOffset = y.First;
+      subsetWidth = x.Size;
+      subsetHeight = y.Size;
     }
 
     const bool isSupportedField = ScalarField.IsCellField() || ScalarField.IsPointField();

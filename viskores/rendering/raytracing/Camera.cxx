@@ -15,6 +15,7 @@
 #include <viskores/cont/Timer.h>
 
 #include <viskores/rendering/MatrixHelpers.h>
+#include <viskores/rendering/PixelCenter.h>
 #include <viskores/rendering/raytracing/Camera.h>
 #include <viskores/rendering/raytracing/Logger.h>
 #include <viskores/rendering/raytracing/RayOperations.h>
@@ -971,15 +972,13 @@ VISKORES_CONT void Camera::UpdateDimensions(Ray<Precision>& rays,
     // canvas, so annotations are correctly rendered
     viskores::Float32 vl, vr, vb, vt;
     this->GetViewport(vl, vr, vb, vt);
-    viskores::Float32 _x = static_cast<viskores::Float32>(this->GetWidth()) * (1.f + vl) / 2.f;
-    viskores::Float32 _y = static_cast<viskores::Float32>(this->GetHeight()) * (1.f + vb) / 2.f;
-    viskores::Float32 _w = static_cast<viskores::Float32>(this->GetWidth()) * (vr - vl) / 2.f;
-    viskores::Float32 _h = static_cast<viskores::Float32>(this->GetHeight()) * (vt - vb) / 2.f;
+    const internal::ViewportPixels x = internal::GetViewportPixels(this->GetWidth(), vl, vr);
+    const internal::ViewportPixels y = internal::GetViewportPixels(this->GetHeight(), vb, vt);
 
-    this->SubsetWidth = static_cast<viskores::Int32>(_w);
-    this->SubsetHeight = static_cast<viskores::Int32>(_h);
-    this->SubsetMinY = static_cast<viskores::Int32>(_y);
-    this->SubsetMinX = static_cast<viskores::Int32>(_x);
+    this->SubsetWidth = x.Count;
+    this->SubsetHeight = y.Count;
+    this->SubsetMinX = x.First;
+    this->SubsetMinY = y.First;
   }
   else
   {

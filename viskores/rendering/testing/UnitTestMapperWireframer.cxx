@@ -14,6 +14,7 @@
 #include <viskores/cont/testing/MakeTestDataSet.h>
 #include <viskores/cont/testing/Testing.h>
 #include <viskores/rendering/CanvasRayTracer.h>
+#include <viskores/rendering/MapperRayTracer.h>
 #include <viskores/rendering/MapperWireframer.h>
 #include <viskores/rendering/testing/RenderTest.h>
 
@@ -88,17 +89,19 @@ viskores::cont::DataSet Make2DExplicitDataSet()
   return dataSet;
 }
 
-// Draw the wireframe on an empty canvas, and return for each pixel whether it is part of a line.
-std::vector<bool> DrawLines(const viskores::cont::DataSet& dataSet,
-                            const viskores::rendering::Camera& camera,
-                            viskores::Id size)
+// Draw the data on an empty canvas, and return for each pixel whether something was drawn.
+template <typename MapperType>
+std::vector<bool> Draw(const viskores::cont::DataSet& dataSet,
+                       const viskores::rendering::Camera& camera,
+                       viskores::Id width,
+                       viskores::Id height)
 {
-  viskores::rendering::CanvasRayTracer canvas(size, size);
+  viskores::rendering::CanvasRayTracer canvas(width, height);
   canvas.SetBackgroundColor(viskores::rendering::Color(0.0f, 0.0f, 0.0f, 0.0f));
   canvas.Clear();
 
   const viskores::cont::ColorTable colorTable("inferno");
-  viskores::rendering::MapperWireframer mapper;
+  MapperType mapper;
   mapper.SetCanvas(&canvas);
   mapper.SetActiveColorTable(colorTable);
   mapper.SetCompositeBackground(false);
@@ -110,12 +113,19 @@ std::vector<bool> DrawLines(const viskores::cont::DataSet& dataSet,
                      viskores::Range(0.0, 1.0));
 
   const auto colors = canvas.GetColorBuffer().ReadPortal();
-  std::vector<bool> isLine(static_cast<std::size_t>(size * size));
-  for (viskores::Id pixel = 0; pixel < size * size; ++pixel)
+  std::vector<bool> isDrawn(static_cast<std::size_t>(width * height));
+  for (viskores::Id pixel = 0; pixel < width * height; ++pixel)
   {
-    isLine[static_cast<std::size_t>(pixel)] = colors.Get(pixel)[3] > 0.0f;
+    isDrawn[static_cast<std::size_t>(pixel)] = colors.Get(pixel)[3] > 0.0f;
   }
-  return isLine;
+  return isDrawn;
+}
+
+std::vector<bool> DrawLines(const viskores::cont::DataSet& dataSet,
+                            const viskores::rendering::Camera& camera,
+                            viskores::Id size)
+{
+  return Draw<viskores::rendering::MapperWireframer>(dataSet, camera, size, size);
 }
 
 // The lines of a 2D grid that fills the canvas are at the borders between pixels. All lines but
@@ -140,7 +150,9 @@ void TestLinesAtPixelBorders2D()
     {
       for (viskores::Id x = 0; x < SIZE; ++x)
       {
-        const bool expected = x % (SIZE / NUM_CELLS) == 0 || y % (SIZE / NUM_CELLS) == 0;
+        // The right and top edge of the domain are in the last pixels of the canvas
+        const bool expected = x % (SIZE / NUM_CELLS) == 0 || y % (SIZE / NUM_CELLS) == 0 ||
+          x == SIZE - 1 || y == SIZE - 1;
         VISKORES_TEST_ASSERT(isLine[static_cast<std::size_t>(y * SIZE + x)] == expected,
                              "Wrong line at pixel (",
                              x,
@@ -153,8 +165,6 @@ void TestLinesAtPixelBorders2D()
   }
 }
 
-// The positions of the lines have larger floating point errors if the domain is small compared to
-// its distance from the origin. The left and bottom edge still have to be visible.
 // The viewport of a 2D camera has the shape of the domain, so its size is often not a whole number of
 // pixels. The lines still have to be in the pixels where the rays of a surface hit them.
 void TestLinesInFractionalViewport2D()
@@ -213,8 +223,64 @@ void TestLinesInFractionalViewport2D()
   }
 }
 
-// The rounding errors are large if the domain is small compared to its distance from the origin. They
-// must not move the lines to another pixel, or away from the canvas.
+// The lines at the end of the domain have to be next to the surface, or at the end of the canvas.
+void TestLinesAtEndOfSurface2D()
+{
+  constexpr viskores::Id WIDTH = 1024;
+  constexpr viskores::Id HEIGHT = 768;
+
+  // The width of the viewport is 895.99994 and 1023.99994 for the first two, due to rounding errors
+  for (const viskores::Vec2f_32& size : { viskores::Vec2f_32(1.4f, 1.2f),
+                                          viskores::Vec2f_32(3.6f, 2.7f),
+                                          viskores::Vec2f_32(4.0f, 3.0f),
+                                          viskores::Vec2f_32(1.0f, 0.63f),
+                                          viskores::Vec2f_32(0.63f, 1.0f) })
+  {
+    viskores::cont::DataSet dataSet = viskores::cont::DataSetBuilderUniform::Create(
+      viskores::Id2(2), viskores::Vec2f(0.0f), viskores::Vec2f(size));
+    dataSet.AddPointField("pointvar", std::vector<viskores::Float32>(4, 0.5f));
+
+    viskores::rendering::Camera camera(viskores::rendering::Camera::Mode::TwoD);
+    camera.ResetToBounds(dataSet.GetCoordinateSystem().GetBounds());
+    const std::vector<bool> isSurface =
+      Draw<viskores::rendering::MapperRayTracer>(dataSet, camera, WIDTH, HEIGHT);
+    const std::vector<bool> isLine =
+      Draw<viskores::rendering::MapperWireframer>(dataSet, camera, WIDTH, HEIGHT);
+
+    for (bool vertical : { false, true })
+    {
+      // The first and last pixel in a row or column that is not on the diagonal of the cell
+      const viskores::Id length = vertical ? HEIGHT : WIDTH;
+      auto findEnds = [&](const std::vector<bool>& isDrawn)
+      {
+        viskores::Id2 ends(length, -1);
+        for (viskores::Id i = 0; i < length; ++i)
+        {
+          const viskores::Id pixel = vertical ? i * WIDTH + WIDTH / 2 : HEIGHT / 2 * WIDTH + i;
+          if (isDrawn[static_cast<std::size_t>(pixel)])
+          {
+            ends[0] = viskores::Min(ends[0], i);
+            ends[1] = i;
+          }
+        }
+        return ends;
+      };
+      const viskores::Id2 surface = findEnds(isSurface);
+      const viskores::Id2 lines = findEnds(isLine);
+      VISKORES_TEST_ASSERT(lines[0] == surface[0], "Wrong first line for a domain of ", size);
+      VISKORES_TEST_ASSERT(lines[1] == viskores::Min(surface[1] + 1, length - 1),
+                           "The surface ends at ",
+                           surface[1],
+                           " and the last line is at ",
+                           lines[1],
+                           " for a domain of ",
+                           size);
+    }
+  }
+}
+
+// The rounding errors are large if the domain is small compared to its distance from the origin. The
+// lines still have to be in the pixels that contain them, and the edges have to be on the canvas.
 void TestLinesFarFromOrigin2D()
 {
   struct TestCase
@@ -223,7 +289,8 @@ void TestLinesFarFromOrigin2D()
     viskores::Float32 Length;
     viskores::Id Size;
   };
-  constexpr viskores::Id NUM_CELLS = 4;
+  // The lines inside of the domain are at least 0.1 pixels away from the border of a pixel
+  constexpr viskores::Id NUM_CELLS = 7;
 
   for (const TestCase& test : { TestCase{ 1000.3f, 3.7f, 512 },
                                 { 100.7f, 0.1f, 512 },
@@ -231,43 +298,40 @@ void TestLinesFarFromOrigin2D()
                                 { 1003.7f, 0.93f, 512 },
                                 { -5021.3f, 11.3f, 1024 } })
   {
-    viskores::cont::DataSet dataSet =
-      viskores::cont::DataSetBuilderUniform::Create(viskores::Id2(NUM_CELLS + 1),
-                                                    viskores::Vec2f(test.Origin),
-                                                    viskores::Vec2f(test.Length / NUM_CELLS));
+    viskores::cont::DataSet dataSet = viskores::cont::DataSetBuilderUniform::Create(
+      viskores::Id2(NUM_CELLS + 1),
+      viskores::Vec2f(test.Origin),
+      viskores::Vec2f(test.Length / static_cast<viskores::Float32>(NUM_CELLS)));
     dataSet.AddPointField("pointvar",
                           std::vector<viskores::Float32>((NUM_CELLS + 1) * (NUM_CELLS + 1), 0.5f));
 
     viskores::rendering::Camera camera(viskores::rendering::Camera::Mode::TwoD);
     camera.ResetToBounds(dataSet.GetCoordinateSystem().GetBounds());
     const std::vector<bool> isLine = DrawLines(dataSet, camera, test.Size);
-    auto isLineAt = [&](viskores::Id x, viskores::Id y)
-    { return isLine[static_cast<std::size_t>(y * test.Size + x)]; };
 
+    std::vector<bool> expected(static_cast<std::size_t>(test.Size), false);
+    for (viskores::Id line = 0; line < NUM_CELLS; ++line)
+    {
+      expected[static_cast<std::size_t>(line * test.Size / NUM_CELLS)] = true;
+    }
+    expected.back() = true;
+
+    // Look at a row and a column between two lines of the other direction
+    const viskores::Id between = test.Size / (2 * NUM_CELLS);
     for (viskores::Id i = 0; i < test.Size; ++i)
     {
-      VISKORES_TEST_ASSERT(isLineAt(0, i), "Missing left edge for a domain at ", test.Origin);
-      VISKORES_TEST_ASSERT(isLineAt(i, 0), "Missing bottom edge for a domain at ", test.Origin);
-    }
-
-    // Look at the lines inside of the domain halfway between two lines of the other direction
-    const viskores::Id cellSize = test.Size / NUM_CELLS;
-    const viskores::Id middle = cellSize / 2;
-    for (viskores::Id line = cellSize; line < test.Size; line += cellSize)
-    {
-      for (viskores::Id i = line - 2; i <= line + 2; ++i)
-      {
-        VISKORES_TEST_ASSERT(isLineAt(i, middle) == (i == line),
-                             "Wrong vertical line at pixel ",
-                             i,
-                             " for a domain at ",
-                             test.Origin);
-        VISKORES_TEST_ASSERT(isLineAt(middle, i) == (i == line),
-                             "Wrong horizontal line at pixel ",
-                             i,
-                             " for a domain at ",
-                             test.Origin);
-      }
+      VISKORES_TEST_ASSERT(isLine[static_cast<std::size_t>(between * test.Size + i)] ==
+                             expected[static_cast<std::size_t>(i)],
+                           "Wrong vertical line at pixel ",
+                           i,
+                           " for a domain at ",
+                           test.Origin);
+      VISKORES_TEST_ASSERT(isLine[static_cast<std::size_t>(i * test.Size + between)] ==
+                             expected[static_cast<std::size_t>(i)],
+                           "Wrong horizontal line at pixel ",
+                           i,
+                           " for a domain at ",
+                           test.Origin);
     }
   }
 }
@@ -334,6 +398,7 @@ void RenderTests()
 {
   TestLinesAtPixelBorders2D();
   TestLinesInFractionalViewport2D();
+  TestLinesAtEndOfSurface2D();
   TestLinesFarFromOrigin2D();
   TestLineAtPixelBorder3D();
 
