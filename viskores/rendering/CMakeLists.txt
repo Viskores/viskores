@@ -27,6 +27,7 @@ set(headers
   LineRenderer.h
   LineRendererBatcher.h
   MatrixHelpers.h
+  PixelCenter.h
   Scene.h
   Mapper.h
   MapperCylinder.h

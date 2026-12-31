@@ -12,6 +12,7 @@
 #include <viskores/Transform3D.h>
 #include <viskores/cont/TryExecute.h>
 #include <viskores/rendering/LineRendererBatcher.h>
+#include <viskores/rendering/PixelCenter.h>
 
 namespace viskores
 {
@@ -50,18 +51,10 @@ void LineRenderer::RenderLine(const viskores::Vec3f_64& point0,
 
 viskores::Vec3f_32 LineRenderer::TransformPoint(const viskores::Vec3f_64& point) const
 {
-  viskores::Vec4f_32 temp(static_cast<viskores::Float32>(point[0]),
-                          static_cast<viskores::Float32>(point[1]),
-                          static_cast<viskores::Float32>(point[2]),
-                          1.0f);
-  temp = viskores::MatrixMultiply(Transform, temp);
-  viskores::Vec3f_32 p;
-  for (viskores::IdComponent i = 0; i < 3; ++i)
-  {
-    p[i] = static_cast<viskores::Float32>(temp[i] / temp[3]);
-  }
-  p[0] = (p[0] * 0.5f + 0.5f) * static_cast<viskores::Float32>(Canvas->GetWidth());
-  p[1] = (p[1] * 0.5f + 0.5f) * static_cast<viskores::Float32>(Canvas->GetHeight());
+  const viskores::Vec2f_32 size{ static_cast<viskores::Float32>(Canvas->GetWidth()),
+                                 static_cast<viskores::Float32>(Canvas->GetHeight()) };
+  viskores::Vec3f_32 p = internal::KeepOnCanvas(
+    internal::WorldToPixel(Transform, viskores::Vec3f_32(point), size), size);
   p[2] = (p[2] * 0.5f + 0.5f) - 0.001f;
   return p;
 }

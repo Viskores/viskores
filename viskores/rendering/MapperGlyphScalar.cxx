@@ -12,6 +12,7 @@
 #include <viskores/cont/Timer.h>
 
 #include <viskores/rendering/CanvasRayTracer.h>
+#include <viskores/rendering/PixelCenter.h>
 #include <viskores/rendering/raytracing/Camera.h>
 #include <viskores/rendering/raytracing/GlyphExtractor.h>
 #include <viskores/rendering/raytracing/GlyphIntersector.h>
@@ -239,15 +240,11 @@ private:
   VISKORES_EXEC
   viskores::Vec3f_32 TransformWorldToViewport(const viskores::Vec3f_32& point) const
   {
-    viskores::Vec4f_32 temp(point[0], point[1], point[2], 1.0f);
-    viskores::Vec3f_32 result;
-    temp = viskores::MatrixMultiply(this->WorldToProjection, temp);
-    for (viskores::IdComponent i = 0; i < 3; ++i)
-    {
-      result[i] = temp[i] / temp[3];
-    }
-    result[0] = (result[0] * 0.5f + 0.5f) * viskores::Float32(this->Width);
-    result[1] = (result[1] * 0.5f + 0.5f) * viskores::Float32(this->Height);
+    // Integer positions are the centers of the pixels, where the rays of a surface render pass
+    viskores::Vec3f_32 result = viskores::rendering::internal::WorldToPixel(
+      this->WorldToProjection,
+      point,
+      viskores::Vec2f_32(viskores::Float32(this->Width), viskores::Float32(this->Height)));
     result[2] = result[2] * 0.5f + 0.5f;
     // Offset the point to a bit towards the camera. This is to ensure that the front faces of
     // the wireframe wins the z-depth check against the surface render, and is in addition to the
