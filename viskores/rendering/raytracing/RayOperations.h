@@ -51,17 +51,17 @@ protected:
   viskores::Id Width;
   viskores::Float32 DoubleInvHeight;
   viskores::Float32 DoubleInvWidth;
-  viskores::Vec3f_32 Origin;
+  bool IsOrthogonalProjection;
 
 public:
   VISKORES_CONT
   RayMapCanvas(const viskores::Matrix<viskores::Float32, 4, 4>& inverseProjView,
                const viskores::Id width,
                const viskores::Id height,
-               const viskores::Vec3f_32& origin)
+               const bool isOrthogonalProjection)
     : InverseProjView(inverseProjView)
     , Width(width)
-    , Origin(origin)
+    , IsOrthogonalProjection(isOrthogonalProjection)
   {
     VISKORES_ASSERT(width > 0);
     VISKORES_ASSERT(height > 0);
@@ -69,15 +69,25 @@ public:
     this->DoubleInvWidth = 2.f / static_cast<viskores::Float32>(width);
   }
 
-  using ControlSignature = void(FieldIn, FieldInOut, FieldIn, WholeArrayIn);
-  using ExecutionSignature = void(_1, _2, _3, _4);
+  using ControlSignature = void(FieldIn, FieldInOut, FieldIn, FieldIn, WholeArrayIn);
+  using ExecutionSignature = void(_1, _2, _3, _4, _5);
 
   template <typename Precision, typename DepthPortalType>
   VISKORES_EXEC void operator()(const viskores::Id& pixelId,
                                 Precision& maxDistance,
                                 const Vec<Precision, 3>& origin,
+                                const Vec<Precision, 3>& direction,
                                 const DepthPortalType& depths) const
   {
+    // An empty canvas has a depth of 1 (after rendering a wireframe) or slightly more (after
+    // clearing it). In 2D, the clipping planes do not follow the data, so this depth can be in
+    // front of the data and must not end the ray.
+    if (this->IsOrthogonalProjection && depths.Get(pixelId) >= 1.f)
+    {
+      maxDistance = viskores::Infinity<Precision>();
+      return;
+    }
+
     viskores::Vec4f_32 position;
     position[0] = static_cast<viskores::Float32>(pixelId % this->Width);
     position[1] = static_cast<viskores::Float32>(pixelId / this->Width);
@@ -94,10 +104,22 @@ public:
     p[0] = position[0] / position[3];
     p[1] = position[1] / position[3];
     p[2] = position[2] / position[3];
-    p = p - this->Origin;
+    // each ray has its own origin: only in 3D, this is the position of the camera
+    p = p - origin;
 
-
-    maxDistance = viskores::Magnitude(p);
+    if (this->IsOrthogonalProjection)
+    {
+      // Only measure along the ray: the position within the pixel can be much larger than the
+      // depth, because the size of a pixel depends on the size of the domain.
+      const viskores::Float32 distance = viskores::Dot(p, viskores::Vec3f_32(direction));
+      // The rays start behind the data. What is even farther away from the camera, e.g., the
+      // axis annotations, does not hide the data.
+      maxDistance = distance > 0.f ? distance : viskores::Infinity32();
+    }
+    else
+    {
+      maxDistance = viskores::Magnitude(p);
+    }
   }
 }; //class RayMapMinDistances
 

@@ -28,6 +28,7 @@ set(unit_tests
 )
 
 set(unit_tests_device
+  UnitTestRayTracingCanvasDepth.cxx
   UnitTestRayTracingTriangleIntersections.cxx
   UnitTestRayTracingBuffer.cxx
 )
