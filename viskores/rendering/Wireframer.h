@@ -169,8 +169,8 @@ public:
   EdgePlotter(const viskores::Matrix<viskores::Float32, 4, 4>& worldToProjection,
               viskores::Id width,
               viskores::Id height,
-              viskores::Id subsetWidth,
-              viskores::Id subsetHeight,
+              viskores::Float32 subsetWidth,
+              viskores::Float32 subsetHeight,
               viskores::Id xOffset,
               viskores::Id yOffset,
               bool assocPoints,
@@ -332,11 +332,11 @@ private:
   {
     // Scale to canvas width and height. Integer positions are the centers of the pixels, where
     // the rays of a surface render pass, too.
-    point = internal::WorldToPixel(
-      WorldToProjection,
-      point,
-      viskores::Vec2f_32(viskores::Float32(SubsetWidth), viskores::Float32(SubsetHeight)),
-      viskores::Vec2f_32(viskores::Float32(XOffset), viskores::Float32(YOffset)));
+    const viskores::Vec2f_32 size{ SubsetWidth, SubsetHeight };
+    const viskores::Vec2f_32 firstPixel{ static_cast<viskores::Float32>(XOffset),
+                                         static_cast<viskores::Float32>(YOffset) };
+    point = internal::KeepOnCanvas(
+      internal::WorldToPixel(WorldToProjection, point, size, firstPixel), firstPixel);
     // Convert from -1/+1 to 0/+1 range
     point[2] = point[2] * 0.5f + 0.5f;
     // Offset the point to a bit towards the camera. This is to ensure that the front faces of
@@ -389,8 +389,8 @@ private:
   viskores::Matrix<viskores::Float32, 4, 4> WorldToProjection;
   viskores::Id Width;
   viskores::Id Height;
-  viskores::Id SubsetWidth;
-  viskores::Id SubsetHeight;
+  viskores::Float32 SubsetWidth;
+  viskores::Float32 SubsetHeight;
   viskores::Id XOffset;
   viskores::Id YOffset;
   bool AssocPoints;
@@ -530,8 +530,8 @@ private:
     //
     viskores::Id xOffset = 0;
     viskores::Id yOffset = 0;
-    viskores::Id subsetWidth = width;
-    viskores::Id subsetHeight = height;
+    viskores::Float32 subsetWidth = static_cast<viskores::Float32>(width);
+    viskores::Float32 subsetHeight = static_cast<viskores::Float32>(height);
 
     if (ortho2d)
     {
@@ -539,11 +539,11 @@ private:
       Camera.GetRealViewport(width, height, vl, vr, vb, vt);
       viskores::Float32 _x = static_cast<viskores::Float32>(width) * (1.f + vl) / 2.f;
       viskores::Float32 _y = static_cast<viskores::Float32>(height) * (1.f + vb) / 2.f;
-      viskores::Float32 _w = static_cast<viskores::Float32>(width) * (vr - vl) / 2.f;
-      viskores::Float32 _h = static_cast<viskores::Float32>(height) * (vt - vb) / 2.f;
 
-      subsetWidth = static_cast<viskores::Id>(_w);
-      subsetHeight = static_cast<viskores::Id>(_h);
+      // As for the rays of a surface render, the viewport starts at a whole pixel, but its size is
+      // not rounded
+      subsetWidth = static_cast<viskores::Float32>(width) * (vr - vl) / 2.f;
+      subsetHeight = static_cast<viskores::Float32>(height) * (vt - vb) / 2.f;
       yOffset = static_cast<viskores::Id>(_y);
       xOffset = static_cast<viskores::Id>(_x);
     }

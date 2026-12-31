@@ -51,11 +51,11 @@ void LineRenderer::RenderLine(const viskores::Vec3f_64& point0,
 
 viskores::Vec3f_32 LineRenderer::TransformPoint(const viskores::Vec3f_64& point) const
 {
-  viskores::Vec3f_32 p =
-    internal::WorldToPixel(Transform,
-                           viskores::Vec3f_32(point),
-                           viskores::Vec2f_32(static_cast<viskores::Float32>(Canvas->GetWidth()),
-                                              static_cast<viskores::Float32>(Canvas->GetHeight())));
+  viskores::Vec3f_32 p = internal::KeepOnCanvas(internal::WorldToPixel(
+    Transform,
+    viskores::Vec3f_32(point),
+    viskores::Vec2f_32(static_cast<viskores::Float32>(Canvas->GetWidth()),
+                       static_cast<viskores::Float32>(Canvas->GetHeight()))));
   p[2] = (p[2] * 0.5f + 0.5f) - 0.001f;
   return p;
 }

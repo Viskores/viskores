@@ -7,6 +7,7 @@
 //============================================================================
 
 
+#include <viskores/Swap.h>
 #include <viskores/cont/ArrayCopy.h>
 #include <viskores/cont/DataSetBuilderExplicit.h>
 #include <viskores/cont/DataSetBuilderUniform.h>
@@ -154,6 +155,64 @@ void TestLinesAtPixelBorders2D()
 
 // The positions of the lines have larger floating point errors if the domain is small compared to
 // its distance from the origin. The left and bottom edge still have to be visible.
+// The viewport of a 2D camera has the shape of the domain, so its size is often not a whole number of
+// pixels. The lines still have to be in the pixels where the rays of a surface hit them.
+void TestLinesInFractionalViewport2D()
+{
+  constexpr viskores::Id SIZE = 128;
+  constexpr viskores::Id NUM_CELLS = 7;
+
+  for (viskores::Float32 height : { 0.61f, 0.63f, 0.7f, 0.93f })
+  {
+    for (bool transposed : { false, true })
+    {
+      // Lines at the borders of the cells of a domain with the size 1 x height, or height x 1
+      viskores::Id2 dims(2, NUM_CELLS + 1);
+      viskores::Vec2f spacing(1.0f, height / static_cast<viskores::Float32>(NUM_CELLS));
+      if (transposed)
+      {
+        viskores::Swap(dims[0], dims[1]);
+        viskores::Swap(spacing[0], spacing[1]);
+      }
+      viskores::cont::DataSet dataSet =
+        viskores::cont::DataSetBuilderUniform::Create(dims, viskores::Vec2f(0.0f), spacing);
+      dataSet.AddPointField(
+        "pointvar",
+        std::vector<viskores::Float32>(static_cast<std::size_t>(dims[0] * dims[1]), 0.5f));
+
+      viskores::rendering::Camera camera(viskores::rendering::Camera::Mode::TwoD);
+      camera.ResetToBounds(dataSet.GetCoordinateSystem().GetBounds());
+      const std::vector<bool> isLine = DrawLines(dataSet, camera, SIZE);
+
+      // The rays start in the first whole pixel of the viewport, which is centered on the canvas
+      const viskores::Float32 canvasSize = static_cast<viskores::Float32>(SIZE);
+      const viskores::Float32 viewportSize = height * canvasSize;
+      const viskores::Float32 firstPixel = viskores::Floor((canvasSize - viewportSize) / 2.0f);
+      std::vector<bool> expected(static_cast<std::size_t>(SIZE), false);
+      for (viskores::Id line = 0; line < NUM_CELLS; ++line)
+      {
+        const viskores::Float32 position = viewportSize * static_cast<viskores::Float32>(line) /
+          static_cast<viskores::Float32>(NUM_CELLS);
+        expected[static_cast<std::size_t>(firstPixel + viskores::Floor(position))] = true;
+      }
+
+      // The line at the end of the viewport can be in the next pixel, which has no rays
+      const viskores::Id end =
+        static_cast<viskores::Id>(firstPixel + viskores::Floor(viewportSize));
+      for (viskores::Id i = 0; i < end; ++i)
+      {
+        const viskores::Id pixel = transposed ? SIZE / 2 * SIZE + i : i * SIZE + SIZE / 2;
+        VISKORES_TEST_ASSERT(isLine[static_cast<std::size_t>(pixel)] ==
+                               expected[static_cast<std::size_t>(i)],
+                             "Wrong line at pixel ",
+                             i,
+                             " for a domain with the aspect ratio ",
+                             height);
+      }
+    }
+  }
+}
+
 // The rounding errors are large if the domain is small compared to its distance from the origin. They
 // must not move the lines to another pixel, or away from the canvas.
 void TestLinesFarFromOrigin2D()
@@ -274,6 +333,7 @@ void TestLineAtPixelBorder3D()
 void RenderTests()
 {
   TestLinesAtPixelBorders2D();
+  TestLinesInFractionalViewport2D();
   TestLinesFarFromOrigin2D();
   TestLineAtPixelBorder3D();
 
