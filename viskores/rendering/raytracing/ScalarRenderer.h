@@ -59,6 +59,11 @@ public:
   VISKORES_CONT
   void AddField(const viskores::cont::Field& scalarField);
 
+  /// Remove all fields that `AddField` added, e.g., to add the fields again before
+  /// the next render.
+  VISKORES_CONT
+  void ClearFields();
+
   VISKORES_CONT
   void SetLightPosition(const viskores::Vec3f_32& lightPosition);
 
